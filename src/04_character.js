@@ -1215,19 +1215,48 @@ const Character = {
     Sprites._x = 1; Sprites._y = y1; Sprites._row = 0;
     this.slot = { y0, y1, defs };
   },
+  // amigos (online): mais faixas com a mesma grade de quadros, vazias até alguém entrar
+  slots: [],
+  reserveSlots(n) {
+    const base = this.slot, hgt = base.y1 - base.y0;
+    this.slots = [];
+    for (let i = 1; i <= n; i++) {
+      const y0 = Sprites._x > 1 ? Sprites._y + Sprites._row + 1 : Sprites._y;
+      if (y0 + hgt + 1 > Sprites.h) break;
+      const dy = y0 - base.y0;
+      const defs = base.defs.map(d => {
+        const nd = Object.assign({}, d, { name: 'pc' + i + d.name.slice(2), y: d.y + dy });
+        (Sprites.defs[nd.name] = Sprites.defs[nd.name] || []).push(nd);
+        return nd;
+      });
+      Sprites._x = 1; Sprites._y = y0 + hgt; Sprites._row = 0;
+      this.slots[i] = { y0, y1: y0 + hgt, defs, key: '' };
+    }
+  },
+  // desenha o visual de um amigo na faixa dele (só quando muda)
+  fillSlot(i, style) {
+    const sl = this.slots[i];
+    if (!sl) return false;
+    const key = JSON.stringify(style);
+    if (sl.key !== key) { sl.key = key; this.paint(sl, style); }
+    return true;
+  },
   // troca de visual: redesenha os mesmos quadros nos mesmos lugares e manda só essa faixa para a placa
   rebuild(style) {
     if (!this.slot) return;
     this.style = style;
+    this.paint(this.slot, style);
+  },
+  paint(slot, style) {
     const frames = this.draw(style), S = Sprites.size;
     frames.forEach((fr, i) => {
-      const d = this.slot.defs[i], img = fr.img;
+      const d = slot.defs[i], img = fr.img;
       for (let y = 0; y < img.h; y++) for (let x = 0; x < img.w; x++) {
         const si = (y * img.w + x) * 4, di = ((d.y + y) * S + d.x + x) * 4;
         for (let c = 0; c < 4; c++) { Sprites.A[di + c] = img.A[si + c]; Sprites.N[di + c] = img.N[si + c]; Sprites.E[di + c] = img.E[si + c]; }
       }
       d.meta = fr.meta;
     });
-    if (typeof Renderer !== 'undefined' && Renderer.gl) Renderer.uploadAtlasRows(this.slot.y0, this.slot.y1);
+    if (typeof Renderer !== 'undefined' && Renderer.gl) Renderer.uploadAtlasRows(slot.y0, slot.y1);
   },
 };

@@ -32,6 +32,11 @@ const Naufrago = {
       const u = 1 - p.downT / KNOCK_T;
       f = clamp(u < 0.24 ? 1 + Math.floor(u / 0.08) : u < 0.5 ? 3 : 3 - Math.floor((u - 0.5) / 0.125), 0, 3);
     }
+    else if (p.aboard && p.crew) {
+      // tripulante (online): rema quando aperta, senão fica sentado no banco
+      if (p.rowT > 0) { a = 'row'; f = clamp(Math.floor((0.6 - p.rowT) / 0.15), 0, 3); }
+      else { a = 'helm'; f = 0; }
+    }
     else if (p.aboard) {
       if (b.rowT > 0) { a = 'row'; f = clamp(Math.floor((0.6 - b.rowT) / 0.15), 0, 3); }
       else if (b.sailDir) { a = 'sail'; f = Math.floor(t * 5) % 2; }
@@ -44,7 +49,7 @@ const Naufrago = {
     else if (p.hp <= 2 || p.food <= 15) { a = 'tired'; f = Math.floor(t * 1.4) % 2; }
     else if (p.blinkT < 0) a = 'blink';
     else f = Math.floor(t * 2.2) % 4;
-    const def = Sprites.get('pc_' + a + '_' + o[0], f);
+    const def = Sprites.get((p.sprPre || 'pc') + '_' + a + '_' + o[0], f);
     return { a, f, def, flip: o[1], sx: o[1] ? -1 : 1, meta: def.meta || {} };
   },
 
@@ -63,9 +68,13 @@ const Naufrago = {
     this.updateBody(p, dt);
     this.updatePrints(p, dt);
     for (let i = this.markers.length - 1; i >= 0; i--) { const q = this.markers[i]; q.t += dt; if (q.t > q.life) this.markers.splice(i, 1); }
-    // lenço, rabo de cavalo, barra da camisa e pontas da bandana: o mesmo vento das velas
+    this.updateCloth(p, b, dt);
+  },
+  // lenço, rabo de cavalo, barra da camisa e pontas da bandana: o mesmo vento das velas
+  // (também nos náufragos dos amigos, cada um com o visual dele)
+  updateCloth(p, b, dt) {
     const P = this.pose(p, b, Game.time), sub = this.wadeSub(p), m = P.meta;
-    const st = effStyle(Character.style || CH.DEFAULTS);
+    const st = effStyle(p.style || Character.style || CH.DEFAULTS);
     // sem ponto de apoio no quadro (rolando) a corrente segue o meio do corpo; só não é desenhada
     const body = { x: p.x, y: p.y, h: 9 - sub };
     const fallen = P.a === 'death' && P.f >= 1;    // caindo ou deitado: as correntes ficam junto do corpo e escondidas
@@ -223,7 +232,7 @@ const Naufrago = {
   },
   emit(p, b, out, lights, casters, t) {
     const P = this.pose(p, b, t), sub = this.wadeSub(p), m = P.meta;
-    const st = effStyle(Character.style || CH.DEFAULTS);
+    const st = effStyle(p.style || Character.style || CH.DEFAULTS);
     const baseK = p.aboard ? b.y - 29 : p.y;
     const kOf = gy => p.aboard ? baseK + (gy - p.y) * 0.01 : gy;
     const dim = p.inv > 0 && Math.floor(t * 18) % 2 === 0;

@@ -174,9 +174,11 @@ const World = {
   },
 
   // descarta ilhas longe do jogador (memória estável em viagens longas)
-  prune(px, py) {
+  // descarta ilhas longe (online: longe de todos os jogadores)
+  prune(px, py, others) {
+    const far = (st, x, y) => Math.hypot(st.isl.cx - x, st.isl.cy - y) > CELL * 2.6;
     for (const [id, st] of this.islands) {
-      if (Math.hypot(st.isl.cx - px, st.isl.cy - py) > CELL * 2.6) this.islands.delete(id);
+      if (far(st, px, py) && !(others && others.some(q => !far(st, q.x, q.y)))) this.islands.delete(id);
     }
   },
 

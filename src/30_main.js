@@ -66,13 +66,13 @@
 
     // pausa sozinho quando a janela perde o foco
     // e guarda a expedição (se o navegador fechar, não perde)
-    document.addEventListener('visibilitychange', () => { if (document.hidden && (Game.mode === 'play' || Game.mode === 'pause')) Save.write(Game, 'auto'); if (document.hidden && Game.mode === 'play') Game.openPause(); });
-    window.addEventListener('pagehide', () => { if (Game.mode === 'play' || Game.mode === 'pause') Save.write(Game, 'auto'); });
+    document.addEventListener('visibilitychange', () => { if (document.hidden && (Game.mode === 'play' || Game.mode === 'pause') && Net.role !== 'guest') Save.write(Game, 'auto'); if (document.hidden && Game.mode === 'play') Game.openPause(); });
+    window.addEventListener('pagehide', () => { if ((Game.mode === 'play' || Game.mode === 'pause') && Net.role !== 'guest') Save.write(Game, 'auto'); Net.close(); });
     window.addEventListener('blur', () => { if (Game.mode === 'play') Game.openPause(); });
 
     // ganchos para testes automáticos (não mudam o jogo normal)
     window.__deriva = {
-      Game, World, Renderer, Input, HUD, Particles, Save, Settings, Gfx, Dyn, Vida, Plantas, FrameLimit,
+      Game, World, Renderer, Input, HUD, Particles, Save, Settings, Gfx, Dyn, Vida, Plantas, FrameLimit, Net, Signal, Character,
       stopLoop() { running = false; },
       step(n) { for (let i = 0; i < (n || 1); i++) { Input.poll(); Game.update(STEP); } },
       render(n) { render(n == null ? 1 : n); },

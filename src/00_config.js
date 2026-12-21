@@ -2,7 +2,7 @@
 // ============================================================
 // CONFIGURAÇÃO
 // ============================================================
-const DERIVA_VERSION = '0.1.7';
+const DERIVA_VERSION = '0.1.8';
 
 // Online (etapa 5). Preencha para ativar o coop.
 const SUPABASE_URL = '';

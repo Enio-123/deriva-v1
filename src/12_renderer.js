@@ -40,7 +40,7 @@ const Renderer = {
 
   // manda para a placa só as linhas do atlas que mudaram (troca de visual do náufrago)
   uploadAtlasRows(y0, y1) {
-    const gl = this.gl, S = this.atlasSize, h = Math.min(S, y1) - y0;
+    const gl = this.gl, S = this.atlasSize, h = Math.min(this.atlasH, y1) - y0;
     if (h <= 0) return;
     const off = y0 * S * 4, len = h * S * 4;
     for (const [t, src] of [[this.tAtlasA, Sprites.A], [this.tAtlasN, Sprites.N], [this.tAtlasE, Sprites.E]]) {
@@ -96,10 +96,10 @@ const Renderer = {
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
 
     // atlas de sprites (cor, normal+altura, emissão)
-    this.atlasSize = atlas.size;
-    this.tAtlasA = GLU.rgba8(atlas.size, atlas.size, Nn, atlas.a);
-    this.tAtlasN = GLU.rgba8(atlas.size, atlas.size, Nn, atlas.n);
-    this.tAtlasE = GLU.rgba8(atlas.size, atlas.size, Nn, atlas.e);
+    this.atlasSize = atlas.size; this.atlasH = atlas.h || atlas.size;
+    this.tAtlasA = GLU.rgba8(atlas.size, this.atlasH, Nn, atlas.a);
+    this.tAtlasN = GLU.rgba8(atlas.size, this.atlasH, Nn, atlas.n);
+    this.tAtlasE = GLU.rgba8(atlas.size, this.atlasH, Nn, atlas.e);
 
     // geometria instanciada
     const quad = new Float32Array([0, 0, 1, 0, 0, 1, 0, 1, 1, 0, 1, 1]);
@@ -325,7 +325,7 @@ const Renderer = {
       gl.bindBuffer(gl.ARRAY_BUFFER, this.iSprite.buf);
       gl.bufferSubData(gl.ARRAY_BUFFER, 0, d, 0, nsp * SPRITE_STRIDE);
       p = this.pSprite; gl.useProgram(p.p);
-      gl.uniform2f(p.u.uOrigin, ox, oy); gl.uniform2f(p.u.uRes, RW, RH); gl.uniform2f(p.u.uAtlas, this.atlasSize, this.atlasSize);
+      gl.uniform2f(p.u.uOrigin, ox, oy); gl.uniform2f(p.u.uRes, RW, RH); gl.uniform2f(p.u.uAtlas, this.atlasSize, this.atlasH);
       gl.uniform2f(p.u.uFocus, F.focus.x, F.focus.y);
       GLU.bindTex(0, this.tAtlasA); gl.uniform1i(p.u.uAtlasA, 0);
       GLU.bindTex(1, this.tAtlasN); gl.uniform1i(p.u.uAtlasN, 1);

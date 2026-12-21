@@ -24,7 +24,7 @@ const Game = {
   hintsShown: {},
 
   // ---------- expedição ----------
-  newExpedition(seed, restore) {
+  newExpedition(seed, restore, opts) {
     WORLD_SEED = restore ? restore.seed : (seed >>> 0) % 2147483646 + 1;
     World.reset();
     Particles.list.length = 0; this.rain.length = 0; this.gulls.length = 0; this.splats.length = 0; this.flashLights.length = 0;
@@ -33,7 +33,7 @@ const Game = {
     this.boat = makeBoat();
     Naufrago.reset();
     // raça sorteada a cada expedição (se o jogador escolheu assim no criador); ao continuar, fica a da expedição salva
-    const rolled = restore ? false : this.rollRace();
+    const rolled = restore || (opts && opts.noRoll) ? false : this.rollRace();
     applyRace(this.player);
     this.tod = 0.32; this.elapsed = 0;
     const rng = makeRng(WORLD_SEED * 31 + 7);
@@ -61,6 +61,7 @@ const Game = {
   },
   // continua a expedição salva (mesma semente, mesmo náufrago, mesmo lugar e hora)
   continueExpedition() {
+    Net.close();
     const d = Save.peek();
     if (!d) { HUD.toast('Nenhuma expedição salva', ''); this.titleMenu(); return; }
     HUD.clearMenus();
@@ -102,12 +103,93 @@ const Game = {
       back: () => HUD.closeMenu(),
     };
   },
-  startNew() {
-    const go = () => { HUD.clearMenus(); this.newExpedition(Math.floor(Math.random() * 2e9)); };
+  startNew(coop) {
+    const go = () => { HUD.clearMenus(); Net.close(); this.newExpedition(Math.floor(Math.random() * 2e9)); if (coop) this.openRoom(); };
     const d = Save.peek();
     if (!d) { go(); return; }
     HUD.openMenu(this.confirmMenu('NOVA EXPEDIÇÃO', ['A EXPEDIÇÃO SALVA VAI SER PERDIDA', Save.describe(d).toUpperCase()], 'Começar outra', () => { Save.clear(); go(); }));
   },
+  // ---------- jogar com amigos ----------
+  newMenu() {
+    return {
+      title: 'NOVA EXPEDIÇÃO', top: 132, width: 236,
+      items: [
+        { label: 'Sozinho', action: () => this.startNew(false) },
+        { label: 'Com amigos: criar sala', action: () => this.startNew(true) },
+        { label: 'Entrar na sala de um amigo', action: () => this.openJoin() },
+      ],
+      footer: 'ONLINE: ATÉ 4 JOGADORES PELO CÓDIGO DA SALA',
+    };
+  },
+  // abre a expedição atual para amigos (nova ou continuada)
+  openRoom() {
+    Net.createRoom();
+    HUD.toast('Sala ' + Net.code, 'Mande este código para seus amigos');
+  },
+  openJoin() {
+    HUD.clearMenus();
+    Net.close();
+    Net.typed = ''; Net.failed = false; Net.status = '';
+    this.mode = 'join';
+  },
+  // (amigo) o anfitrião mandou o mundo: mesma semente, mesma hora, mesmo barco
+  startCoopGuest(m) {
+    HUD.clearMenus();
+    this.newExpedition(m.seed - 1, null, { noRoll: true });   // newExpedition soma 1 na semente: assim fica igual à do anfitrião
+    Net.applyWorld(m.g, true);
+    for (const id of m.col || []) World.collected.add(id);
+    for (const d of m.drops || []) Net.addDrop(d);
+    const p = this.player, b = this.boat;
+    Net.order = m.O || [];
+    if (m.B) { Net.boatIn = { s: m.B, at: performance.now() }; Net.followBoat(b, 1); }
+    if (m.at && !m.at.aboard) {
+      const s = this.spawnNear(m.at.x, m.at.y);
+      p.aboard = false; p.x = s.x; p.y = s.y; p.z = Math.max(0, heightAt(p.x, p.y)); p.lastSafe = { x: p.x, y: p.y };
+    } else { p.aboard = true; this.seatPlayer(); }
+    this.cam.x = p.x; this.cam.y = p.y;
+    this.updateWeather(0);
+    HUD.hint = null; this.hintsShown = { mar: true };
+    if (p.aboard) this.showHint('tripulante');
+    HUD.toasts = [];
+    HUD.toast('Você entrou na sala ' + Net.code, Net.summary().toLowerCase());
+  },
+  // chão firme perto de um ponto (para o amigo aparecer do lado do anfitrião)
+  spawnNear(x, y) {
+    for (const r of [10, 16, 24, 34]) for (let i = 0; i < 8; i++) {
+      const a = i / 8 * Math.PI * 2, px = x + Math.cos(a) * r, py = y + Math.sin(a) * r;
+      const t = terrainAt(px, py);
+      if (t.h > 0.4 && t.lava < 0.02 && !World.blocked(px, py, 5)) return { x: px, y: py };
+    }
+    return { x, y };
+  },
+  // (anfitrião) todos caíram ou o barco afundou: nova expedição para todos na mesma sala
+  restartCoop() {
+    HUD.clearMenus();
+    this.newExpedition(Math.floor(Math.random() * 2e9));
+    Net.restartAll();
+  },
+  endCoop(why) {
+    if (this.mode === 'dead') return;
+    if (Net.role === 'host') Save.clear();
+    this.deathReason = why;
+    const p = this.player; p.dead = true; p.deadT = 2; p.downed = false;
+    this.photo = null;
+    this.openDeath();
+  },
+  leaveCoop(msg) {
+    Net.close();
+    this.toTitle();
+    HUD.toast(msg, '');
+  },
+  // levantado por um amigo: 1 coração, um instante sem levar dano e a animação de levantar
+  revived() {
+    const p = this.player;
+    if (!p.downed) return;
+    p.downed = false; p.hp = 2; p.inv = 1.5; p.downT = KNOCK_T * 0.45; p.food = Math.max(p.food, 25);
+    HUD.popup('DE PÉ!', p.x, p.y - 28, '#9fd27a');
+    tocarSom('levantar');
+  },
+
   // sorteia outra raça (nunca a mesma da expedição anterior), salva e redesenha o náufrago
   rollRace() {
     const st = Character.style;
@@ -145,9 +227,10 @@ const Game = {
   },
 
   seatPlayer() {
-    const b = this.boat, p = this.player;
-    p.x = b.x - Math.cos(b.ang) * 11; p.y = b.y - Math.sin(b.ang) * 11; p.z = 4;
-    Naufrago.face(p, b.ang);   // sentado no banco de trás, olhando para a proa
+    // sozinho: banco de trás (leme), olhando para a proa; online, cada um no banco da sua vez
+    const p = this.player, i = Net.role ? Net.seatIndex(Net.id) : 0;
+    seatAt(p, this.boat, i);
+    p.crew = !!Net.role && i > 0;
   },
 
   day() { return 1 + Math.floor(0.32 + this.elapsed / DAY_LENGTH); },
@@ -160,6 +243,7 @@ const Game = {
     if (kind === 'mar') HUD.setHint(pad
       ? ['NAVEGAR', 'ANALÓGICO CIMA/BAIXO: SOLTAR OU RECOLHER A VELA', 'ANALÓGICO LADOS: LEME', L('dodge') + ': REMAR  ·  ' + L('interact') + ' PERTO DA TERRA: DESEMBARCAR']
       : ['NAVEGAR', 'CLIQUE NA ÁGUA: IR ATÉ LÁ  ·  CLIQUE NA TERRA PERTO: DESEMBARCAR', 'W / S: VELA  ·  A / D: LEME', L('dodge') + ': REMAR  ·  ' + L('interact') + ' PERTO DA TERRA: DESEMBARCAR'], 14);
+    if (kind === 'tripulante') HUD.setHint(['TRIPULANTE', 'QUEM ESTÁ NO LEME CONTROLA O BARCO', L('dodge') + ': REMAR (AJUDA O BARCO A ANDAR)', L('interact') + ' PERTO DA TERRA: DESEMBARCAR'], 12);
     if (kind === 'terra') HUD.setHint(pad
       ? ['EM TERRA', L('attack') + ': ATACAR (3 GOLPES)', L('dodge') + ': ESQUIVAR', L('item') + ': LANTERNA']
       : ['EM TERRA', 'CLIQUE: ANDAR  ·  CLIQUE NO INIMIGO: ATACAR (SEGURE PARA O COMBO)', 'BOTÃO DIREITO: ATACAR PARADO  ·  ESPAÇO: ESQUIVAR', 'F: LANTERNA  ·  WASD TAMBÉM ANDA'], 12);
@@ -185,7 +269,9 @@ const Game = {
     const t = terrainAt(x, y);
     if (!t.island) return;
     const st = World.island(t.island);
-    st.fruits.push({ id: 'drop' + (this.dropN++), x, y, v: Math.floor(Math.random() * 3), z: Math.max(0, t.h), bob: 0, pop: 0.35 });
+    const f = { id: 'drop' + (this.dropN++), x: netR1(x), y: netR1(y), v: Math.floor(Math.random() * 3), z: Math.max(0, t.h), bob: 0, pop: 0.35 };
+    st.fruits.push(f);
+    if (Net.role === 'host') Net.dropped(f);
   },
 
   // língua do sapo: um risco rosado da boca até a fruta, que some rápido
@@ -212,6 +298,7 @@ const Game = {
     if (!this.deathReason) this.deathReason = R[cause] || R.combate;
   },
   onShipwreck() {
+    if (Net.role) { this.boat.sunk = true; Net.endAll('O BARCO AFUNDOU'); return; }
     Save.clear();
     this.deathReason = 'O BARCO AFUNDOU';
     const p = this.player;
@@ -225,33 +312,57 @@ const Game = {
   // ---------- atualização (60 vezes por segundo) ----------
   update(dt) {
     HUD.update(dt);
+    Net.update(dt);
     if (this.mode === 'title' || this.mode === 'boot') { this.updateTitle(dt); HUD.updateMenu(dt); return; }
-    if (this.mode === 'pause') { HUD.updateMenu(dt); if (this.mode === 'pause' && !HUD.menu) this.mode = 'play'; return; }
+    if (this.mode === 'join') { this.updateTitle(dt); return; }   // tela do código: as letras vêm do teclado
+    if (this.mode === 'pause') {
+      HUD.updateMenu(dt);
+      if (this.mode === 'pause' && !HUD.menu) this.mode = 'play';
+      // online o mundo não para: os amigos continuam jogando (o seu náufrago fica parado)
+      if (this.mode === 'pause' && Net.role) Input.muted(() => this.simulate(dt));
+      return;
+    }
     if (this.mode === 'dead') { this.time += dt; this.updateAmbient(dt, true); Particles.update(dt); HUD.updateMenu(dt); return; }
 
     if (this.mode === 'photo') { this.updatePhoto(dt); return; }
     if (Input.wasPressed('pause')) { Input.consume('back'); this.openPause(); return; }
+    this.simulate(dt);
+  },
+  simulate(dt) {
     // morte em câmera lenta: o mundo desacelera enquanto o náufrago cai (o tempo da queda segue normal)
     const pd = this.player;
     if (pd.dead && pd.deadT < 1.6) { pd.deadT += dt * 0.7; dt *= 0.3; }
     this.time += dt; this.elapsed += dt;
     this.tod = (0.32 + this.elapsed / DAY_LENGTH) % 1;
     this.updateWeather(dt);
-    if (!this.player.dead) Save.tick(this, dt);
+    if (!this.player.dead && Net.role !== 'guest') Save.tick(this, dt);
     if (this.hurtFlash > 0) this.hurtFlash = Math.max(0, this.hurtFlash - dt * 2.5);
     if (this.hitStop > 0) { this.hitStop -= dt; Input.carry(); this.updateCamera(dt); Particles.update(dt * 0.25); return; }
 
-    const p = this.player, b = this.boat;
+    const p = this.player, b = this.boat, coop = !!Net.role;
     Click.update(p, b, dt);
     updatePlayer(p, dt);
-    if (!b.sunk) updateBoat(b, dt, p.aboard && !p.dead);
+    // barco: sozinho, você; online, quem está no leme (sem ninguém, o anfitrião deixa ele à deriva)
+    const auth = !coop || Net.amDriver() || (Net.role === 'host' && !Net.driverId());
+    if (!b.sunk) {
+      if (auth) { b.crewRow = coop ? Net.crewRowing() : 0; updateBoat(b, dt, coop ? Net.amDriver() && !p.downed : p.aboard && !p.dead); }
+      else Net.followBoat(b, dt);
+    }
+    // tripulante (online): Espaço rema e ajuda o barco
+    if (coop && p.aboard && !p.dead && !p.downed && !Net.amDriver()) {
+      p.rowT = Math.max(0, (p.rowT || 0) - dt);
+      if (Input.isDown('dodge') && p.rowT <= 0) { p.rowT = 0.6; tocarSom('remo'); }
+    } else p.rowT = 0;
     if (p.aboard && !p.dead) this.seatPlayer();
     Naufrago.update(p, b, dt);
+    if (coop) Net.stepPlayers(dt, b);
     if (p.dead && p.deadT > 1.6 && this.mode === 'play') this.openDeath();
 
+    // amigo caído por perto: segurar E levanta
+    this.prompt = null; this.promptK = 0;
+    if (coop && !p.dead && Net.stepRevive(dt, p)) { this.prompt = 'SEGURE: LEVANTAR AMIGO'; this.promptK = Net.reviveT / 1.6; }
     // embarcar / desembarcar
-    this.prompt = null;
-    if (!p.dead) {
+    if (!p.dead && !p.downed && !this.prompt) {
       this.landT -= dt;
       if (p.aboard) {
         // clique na terra longe: o barco chegou na beira e desembarca sozinho (se a terra estiver perto)
@@ -264,9 +375,9 @@ const Game = {
             p.aboard = false; p.x = this.landCache.x; p.y = this.landCache.y; p.z = Math.max(0, heightAt(p.x, p.y));
             Click.target = null;
             if (goTo) { Click.goTo(p, goTo.x, goTo.y, true); Click.stuckT = 0; Click.bestD = 1e9; }
-            b.course = null; b.landAt = null; b.furl = false;
             p.lastSafe = { x: p.x, y: p.y };
-            b.sail = 0; b.v = 0; b.vl = 0; b.turn = 0;
+            // quem desce do leme deixa o barco parado; tripulante só desce
+            if (auth) { b.course = null; b.landAt = null; b.furl = false; b.sail = 0; b.v = 0; b.vl = 0; b.turn = 0; }
             this.landCache = null; tocarSom('desembarcar');
             this.showHint('terra');
           }
@@ -282,32 +393,50 @@ const Game = {
     if (this.islandT <= 0) {
       this.islandT = 0.4;
       World.islandsAround(p.x, p.y, this.nearIslands);
+      const others = Net.role === 'host' ? [...Net.players.values()].filter(q => q.placed) : [];
+      for (const q of others) for (const st of World.islandsAround(q.x, q.y, this._isl2 || (this._isl2 = []))) if (this.nearIslands.indexOf(st) < 0) this.nearIslands.push(st);
       for (const st of this.nearIslands) {
         const d = Math.hypot(st.isl.cx - p.x, st.isl.cy - p.y);
-        if (d < st.isl.r + 360 && !st.enemies) World.spawnEnemies(st);
-        else if (d > st.isl.r + 900 && st.enemies) st.enemies = null;
+        let dn = d;
+        for (const q of others) dn = Math.min(dn, Math.hypot(st.isl.cx - q.x, st.isl.cy - q.y));
+        if (Net.role !== 'guest') {
+          if (dn < st.isl.r + 360 && !st.enemies) World.spawnEnemies(st);
+          else if (dn > st.isl.r + 900 && st.enemies) st.enemies = null;
+        }
         if (!st.visited && d < st.isl.r * 1.12) {
           st.visited = true; World.visited.add(st.isl.cx + ',' + st.isl.cy); this.stats.islands++;
           HUD.toast(BIOME_NAMES[st.isl.biome], SIZE_NAMES[st.size]);
           tocarSom('ilha_descoberta');
-          Save.write(this, 'ilha');
+          if (Net.role !== 'guest') Save.write(this, 'ilha');
         }
       }
-      World.prune(p.x, p.y);
+      World.prune(p.x, p.y, others);
     }
-    // inimigos
-    const act = this.activeEnemies; act.length = 0;
-    for (const st of this.nearIslands) {
-      if (!st.enemies) continue;
-      for (let i = st.enemies.length - 1; i >= 0; i--) {
-        const e = st.enemies[i];
-        if (e.dead && e.deadT > 0.8) { st.enemies.splice(i, 1); continue; }
-        if (Math.abs(e.x - p.x) < 460 && Math.abs(e.y - p.y) < 320) act.push(e);
+    // inimigos: o anfitrião move todos (cada um vai atrás do jogador mais perto); o amigo recebe
+    if (Net.role === 'guest') Net.stepEnemies(dt, p);
+    else {
+      const act = this.activeEnemies; act.length = 0;
+      const others = Net.role === 'host' ? [...Net.players.values()].filter(q => q.placed) : null;
+      const near = e => (Math.abs(e.x - p.x) < 460 && Math.abs(e.y - p.y) < 320) || (others && others.some(q => Math.abs(e.x - q.x) < 460 && Math.abs(e.y - q.y) < 320));
+      for (const st of this.nearIslands) {
+        if (!st.enemies) continue;
+        for (let i = st.enemies.length - 1; i >= 0; i--) {
+          const e = st.enemies[i];
+          if (e.dead && e.deadT > 0.8) { st.enemies.splice(i, 1); continue; }
+          if (near(e)) act.push(e);
+        }
       }
+      if (others && others.length) {
+        const tg = [p, ...others].filter(q => !q.dead && !q.downed && !q.aboard);
+        for (const e of act) {
+          let best = p, bd = 1e9;
+          for (const q of tg) { const dd = Math.hypot(q.x - e.x, q.y - e.y); if (dd < bd) { bd = dd; best = q; } }
+          updateEnemy(e, dt, best);
+        }
+      } else for (const e of act) updateEnemy(e, dt, p);
     }
-    for (const e of act) updateEnemy(e, dt, p);
     // frutas
-    if (!p.dead && !p.aboard) {
+    if (!p.dead && !p.aboard && !p.downed) {
       for (const st of this.nearIslands) {
         for (let i = st.fruits.length - 1; i >= 0; i--) {
           const f = st.fruits[i];
@@ -316,6 +445,7 @@ const Game = {
           if (fd < 10 || (fd < (raceRules(p).tongue || 0) && p.dodgeT <= 0 && p.downT <= 0 && this.clearLine(p.x, p.y, f.x, f.y))) {
             if (fd >= 10) this.tongue(p, f);   // sapo: a língua busca a fruta
             World.collected.add(f.id); st.fruits.splice(i, 1);
+            if (Net.role) Net.fruitPicked(f.id);
             p.food = Math.min(100, p.food + 20);
             if (p.hp < p.maxHp) p.hp++;
             HUD.popup('+20', p.x, p.y - 26, '#f0c46a');
@@ -365,7 +495,7 @@ const Game = {
   updateWeather(dt) {
     const W = this.weather;
     this.wTimer -= dt;
-    if (this.wTimer <= 0) {
+    if (this.wTimer <= 0 && Net.role !== 'guest') {
       const r = Math.random();
       let n = this.wState + (r < 0.45 ? 1 : r < 0.8 ? -1 : 0);
       n = clamp(n, 0, 3);
@@ -550,7 +680,7 @@ const Game = {
       top: 132, width: 210,
       items: [
         ...(Save.has() ? [{ label: 'Continuar expedição', action: () => this.continueExpedition() }] : []),
-        { label: 'Nova expedição', action: () => this.startNew() },
+        { label: 'Nova expedição', action: () => HUD.openMenu(this.newMenu()) },
         { label: 'Náufrago', action: () => HUD.openMenu(this.creatorMenu()) },
         { label: 'Opções', action: () => HUD.openMenu(this.optionsMenu()) },
         { label: 'Controles', action: () => HUD.openMenu(this.controlsMenu()) },
@@ -646,14 +776,29 @@ const Game = {
     this.mode = 'pause';
     tocarSom('pausa');
     HUD.clearMenus();
+    if (Net.role) { this.openCoopPause(); return; }
     HUD.openMenu({
       title: 'PAUSA', top: 112, width: 210, dim: 0.45,
       items: [
         { label: 'Continuar', action: () => { HUD.clearMenus(); this.mode = 'play'; } },
         { label: 'Opções', action: () => HUD.openMenu(this.optionsMenu()) },
         { label: 'Modo foto', action: () => this.startPhoto() },
+        { label: 'Chamar amigos (online)', action: () => { HUD.clearMenus(); this.mode = 'play'; this.openRoom(); } },
         { label: 'Salvar e sair', action: () => this.saveAndQuit() },
         { label: 'Desistir da expedição', action: () => HUD.openMenu(this.confirmMenu('DESISTIR?', ['A EXPEDIÇÃO ACABA E NÃO FICA SALVA'], 'Desistir', () => { Save.clear(); this.toTitle(); })) },
+      ],
+      back: () => { HUD.clearMenus(); this.mode = 'play'; },
+    });
+  },
+  // pausa online: o jogo segue rodando por trás (o anfitrião não congela os amigos)
+  openCoopPause() {
+    const host = Net.role === 'host';
+    HUD.openMenu({
+      title: 'SALA ' + Net.code, subtitle: [Net.summary()], top: 112, width: 220, dim: 0.3,
+      items: [
+        { label: 'Continuar', action: () => { HUD.clearMenus(); this.mode = 'play'; } },
+        { label: 'Opções', action: () => HUD.openMenu(this.optionsMenu()) },
+        host ? { label: 'Salvar e sair', action: () => this.saveAndQuit() } : { label: 'Sair da sala', action: () => this.toTitle() },
       ],
       back: () => { HUD.clearMenus(); this.mode = 'play'; },
     });
@@ -663,6 +808,18 @@ const Game = {
     tocarSom('fim');
     HUD.clearMenus();
     const s = this.stats;
+    if (Net.role) {
+      const host = Net.role === 'host';
+      HUD.openMenu({
+        title: 'FIM DA EXPEDIÇÃO', titleColor: '#e7b0a6', top: 156, width: 236, dim: 0.5, lockT: 0.8,
+        subtitle: [this.deathReason, host ? 'DIAS: ' + this.day() + '   ILHAS: ' + s.islands + '   CRIATURAS: ' + s.kills : 'O ANFITRIÃO PODE COMEÇAR OUTRA'],
+        items: host ? [
+          { label: 'Nova expedição com os amigos', action: () => this.restartCoop() },
+          { label: 'Fechar a sala e voltar', action: () => this.toTitle() },
+        ] : [{ label: 'Sair da sala', action: () => this.toTitle() }],
+      });
+      return;
+    }
     HUD.openMenu({
       title: 'FIM DA EXPEDIÇÃO', titleColor: '#e7b0a6', top: 156, width: 210, dim: 0.5, lockT: 0.8,
       subtitle: [this.deathReason, 'DIAS: ' + this.day() + '   ILHAS: ' + s.islands + '   CRIATURAS: ' + s.kills],
@@ -673,6 +830,7 @@ const Game = {
     });
   },
   toTitle() {
+    Net.close();
     if (Settings.data.px !== PX) { reloadWithPx(Settings.data.px); return; }   // nova densidade de pixels
     HUD.clearMenus();
     this.setupTitle();
@@ -807,6 +965,7 @@ const Game = {
       if (p.dead && p.aboard) for (let i = n0; i < ground.length; i++) ground[i].alpha = Math.max(0, 1 - p.deadT / 1.2);
       for (let i = n0; i < ground.length; i++) { const q = ground[i]; if (q.def && q.def.name === 'lantern' && q.emissive) { this.lanternPos = { x: q.x, y: q.y + 3.6, z: q.z + 4 }; break; } }
     }
+    if (Net.role) for (const pl of Net.players.values()) if (pl.placed && inView(pl.x, pl.y)) Naufrago.emit(pl, b, ground, lights, casters, t);
     if (!b.sunk && inView(b.x, b.y) && b.sail > 0.06) {
       const hx = Math.cos(b.ang), hy = Math.sin(b.ang);
       const side = b.boom >= 0 ? 1 : -1;

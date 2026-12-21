@@ -93,7 +93,10 @@ const only = (process.argv[2] || '').split(',').filter(Boolean);
     check('menu inicial aparece', s.mode === 'title' && s.menu && s.menu[0] === 'Nova expedição', JSON.stringify(s.menu));
   }
 
-  // 2. nova expedição pelo menu (Enter)
+  // 2. nova expedição pelo menu (Enter abre "Sozinho / Com amigos", Enter de novo começa sozinho)
+  await ev(() => { const D = window.__deriva; D.tap('Enter'); D.step(2); });
+  const sub2 = await ev(() => { const m = window.__deriva.HUD.menu; return m && m.items.map(i => i.label).join('|'); });
+  check('nova expedição pergunta: sozinho, criar sala ou entrar na sala de um amigo', sub2 === 'Sozinho|Com amigos: criar sala|Entrar na sala de um amigo', sub2);
   await ev(() => { const D = window.__deriva; D.tap('Enter'); D.step(2); });
   let s = await ev(() => T.state());
   check('nova expedição começa no barco', s.mode === 'play' && s.aboard, JSON.stringify({ mode: s.mode, aboard: s.aboard }));
@@ -978,7 +981,8 @@ const only = (process.argv[2] || '').split(',').filter(Boolean);
       // nova expedição com salvamento: pergunta antes de apagar
       G.setupTitle(); D.step(1);
       D.HUD.menu.items.find(i => i.label === 'Nova expedição').action();
-      const pergunta = D.HUD.menu && D.HUD.menu.title === 'NOVA EXPEDIÇÃO';
+      D.HUD.menu.items[0].action();   // Sozinho
+      const pergunta = D.HUD.menu && D.HUD.menu.title === 'NOVA EXPEDIÇÃO' && D.HUD.menu.items[0].label === 'Começar outra';
       D.HUD.menu.items[1].action();   // Voltar
       const aindaSalvo = S.has();
       // morrer apaga o salvamento (recomeça do zero)
@@ -1120,8 +1124,9 @@ const only = (process.argv[2] || '').split(',').filter(Boolean);
     //    (gráficos no mínimo, só a água em Médio: o SwiftShader é lento e aqui só importa a simulação)
     r = await ev(() => {
       const D = window.__deriva, G = D.Game, R = D.Renderer, gl = R.gl, S = Settings;
-      const keepLv = Object.assign({}, S.data.lv);
+      const keepLv = Object.assign({}, S.data.lv), keepVida = S.data.efx.vida;
       for (const g of FX_GROUPS) S.data.lv[g] = g === 'agua' ? 2 : (FX_MIN[g] || 0);
+      S.data.efx.vida = false; D.Vida.reset();   // peixe pulando também faz espuma: fora desta medida
       const foam = () => {
         const buf = new Float32Array(256 * 256 * 4);
         gl.bindFramebuffer(gl.FRAMEBUFFER, R.fSim[R.simPing]); gl.readPixels(0, 0, 256, 256, gl.RGBA, gl.FLOAT, buf); gl.bindFramebuffer(gl.FRAMEBUFFER, null);
@@ -1140,7 +1145,7 @@ const only = (process.argv[2] || '').split(',').filter(Boolean);
       run(50);
       const chuva = foam();
       G.wState = 0; Object.assign(G.weather, { rain: 0, cloud: 0 }); G.rain.length = 0;
-      S.data.lv = keepLv;
+      S.data.lv = keepLv; S.data.efx.vida = keepVida;
       return { andando, depois, limpo, chuva };
     });
     check('espuma: a esteira do barco deixa espuma que some devagar; gota de chuva não deixa', r.andando.m > 0.2 && r.andando.n > 40 && r.depois.m < r.andando.m * 0.6 && r.chuva.n <= r.limpo.n + 5, JSON.stringify(r));

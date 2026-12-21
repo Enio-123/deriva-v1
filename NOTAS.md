@@ -1,6 +1,38 @@
-# DERIVA: notas (versão 0.1.7: gráficos, extras e salvar)
+# DERIVA: notas (versão 0.1.8: jogar com amigos online)
 
-## Gráficos, extras e salvar (novo na 0.1.7)
+## Jogar com amigos (novo na 0.1.8)
+
+### Como jogar
+- Menu inicial > **Nova expedição** > **Com amigos: criar sala**. A expedição começa na hora e o código da sala (5 letras e números) aparece no canto de baixo e na pausa. Mande o código para os amigos.
+- O amigo abre o mesmo link, vai em **Nova expedição** > **Entrar na sala de um amigo**, digita o código (ou cola com Ctrl+V) e aperta Enter. Ele aparece do lado de quem criou a sala.
+- Até 4 jogadores. Dá para chamar amigos numa expedição que já está rolando: **Pausa > Chamar amigos (online)**.
+- Só funciona pelo link do GitHub Pages (https://enio-123.github.io/deriva-v1/) ou pelo arquivo. Dentro da página do claude.ai o navegador bloqueia a conexão.
+- Todos precisam da mesma versão do jogo. Se der "versões diferentes", os dois atualizam a página (Ctrl+F5).
+
+### Como funciona
+- Quem cria a sala é o anfitrião: ele manda no mundo (inimigos, frutas que caem dos inimigos, hora e clima) e só ele salva a expedição.
+- Cada um anda com o próprio náufrago, com a raça e o visual que escolheu no criador. Em cima de cada amigo aparece J1, J2, J3 ou J4. Fora da tela, uma seta na borda aponta para ele.
+- **Barco único**: o primeiro a subir fica no leme e controla o barco como no jogo sozinho. Quem sobe depois vira tripulante, senta num banco e rema com Espaço (cada remador ajuda o barco a andar). Quem está no leme desce e o próximo da fila assume.
+- **Cair e levantar**: quando a vida acaba você cai no chão em vez de morrer. Um amigo chega perto e segura E por 1,6 s: você levanta com 1 coração. Se todos caírem, a expedição acaba para todos. Se o barco afundar, também.
+- No fim, o anfitrião escolhe **Nova expedição com os amigos** (mundo novo, mesma sala) ou fecha a sala.
+- A pausa online não para o jogo: os outros continuam jogando e o seu náufrago fica parado.
+- Frutas que alguém pega somem para todos. Golpes dos amigos tiram vida dos inimigos de verdade.
+
+### Conexão
+- Os jogadores se acham por um canal do Supabase Realtime (no projeto da RAYO, só mensagens, nenhuma tabela) e depois falam direto entre si (WebRTC).
+- Se a conexão direta não abrir em 9 segundos (algumas redes de celular bloqueiam), as mensagens passam pelo servidor do Supabase. Fica um pouco mais lento, mas joga. O plano grátis aguenta bem 2 ou 3 jogadores assim.
+- 8 segundos sem notícia de um amigo = ele saiu da sala. Se o anfitrião sair, os amigos voltam ao menu.
+
+### Limitações
+- Testado na nuvem com dois navegadores na mesma máquina e um servidor de sinal falso que fala o mesmo protocolo do Supabase. O servidor real e redes de verdade (casa, celular) ainda não foram testados por mim.
+- O amigo não salva: a expedição salva é a do anfitrião.
+- O modo foto fica fora do online (ele pararia o jogo de todos).
+
+### Como foi testado
+- `tools/coop_test.js` (2 jogadores): 20 de 20 com conexão direta e 20 de 20 pelo servidor, sem erros no console.
+- `tools/gametest.js` (jogo sozinho) continua passando.
+
+## Gráficos, extras e salvar (0.1.7)
 
 ### Salvar
 - **Pausa > Salvar e sair** guarda a expedição e volta ao menu. O menu inicial mostra **Continuar expedição**.

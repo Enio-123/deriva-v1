@@ -143,6 +143,7 @@ const HUD = {
       if ((G.mode === 'play' || G.mode === 'pause' || G.mode === 'dead') && !boxed) this.drawPlay();
       if (G.mode === 'title') this.drawTitle();
       if (G.mode === 'photo') this.drawPhoto();
+      if (G.mode === 'join') this.drawJoin();
     }
     if (this.menu) this.drawMenu();
     this.drawFps();
@@ -179,6 +180,7 @@ const HUD = {
       this.stext(q.text, s.x, s.y, q.color, 1, 'center');
       g.globalAlpha = 1;
     }
+    if (Net.role && G.mode !== 'dead') this.drawFriends();
     if (G.mode === 'dead') return;
     // daqui para baixo a HUD segue o tamanho escolhido (presa aos cantos)
     const sc = this.sc, W = this.W, H = this.H;
@@ -248,6 +250,20 @@ const HUD = {
       this.panel(px, py, w, 14);
       this.keyBadge(key, px + 6, py + 3);
       this.text(pr, px + 6 + kw + 4, py + 3, '#ece6d8', 1);
+      // segurando para levantar um amigo: barra enchendo embaixo do aviso
+      if (G.promptK > 0) { this.g.fillStyle = 'rgba(0,0,0,0.5)'; this.g.fillRect(px, py + 14, w, 3); this.g.fillStyle = '#9fd27a'; this.g.fillRect(px, py + 14, Math.round(w * Math.min(1, G.promptK)), 3); }
+    }
+    // online: caído esperando um amigo; código da sala no canto
+    if (Net.role) {
+      if (p.downed && !paused) {
+        const l1 = 'VOCÊ CAIU', l2 = 'UM AMIGO LEVANTA VOCÊ SEGURANDO ' + Input.label('interact') + ' PERTO';
+        const w = Math.max(Font.width(l1, 2), Font.width(l2)) + 20;
+        this.panel(Math.round(W / 2 - w / 2), Math.round(H * 0.62), w, 34);
+        this.text(l1, Math.round(W / 2), Math.round(H * 0.62) + 5, '#e7b0a6', 2, 'center');
+        this.text(l2, Math.round(W / 2), Math.round(H * 0.62) + 23, '#ece6d8', 1, 'center');
+      }
+      const line = Net.status || ('SALA ' + Net.code + ' · ' + Net.count() + '/' + NET_MAX);
+      this.stext(line, W - 8, H - (Settings.data.fpsShow ? 22 : 12), Net.status ? '#e0b25a' : '#cfc8b8', 1, 'right');
     }
     // dica de controles
     if (this.hint && !paused && !this.hidden) {
@@ -264,6 +280,43 @@ const HUD = {
     // aviso de ilha descoberta
     if (G.mode === 'play') this.drawToast(W / 2);
     g.setTransform(k, 0, 0, k, 0, 0);
+  },
+  // online: número e cor de cada amigo em cima da cabeça; fora da tela, uma seta na borda apontando para ele
+  drawFriends() {
+    const G = Game, g = this.g, cols = ['#e8d8a8', '#8fc7ff', '#ffb28f', '#a8e89a'];
+    for (const pl of Net.players.values()) {
+      if (!pl.placed) continue;
+      const col = cols[pl.slot & 3], tag = 'J' + (pl.slot + 1) + (pl.downed ? ' CAÍDO' : '');
+      const s = G.worldToView(pl.x, pl.y - (pl.aboard ? 24 : 32));
+      if (s.x > 6 && s.x < VIEW_W - 6 && s.y > 6 && s.y < VIEW_H - 6) { this.stext(tag, s.x, s.y, pl.downed ? '#e7b0a6' : col, 1, 'center'); continue; }
+      const cx = VIEW_W / 2, cy = VIEW_H / 2, dx = s.x - cx, dy = s.y - cy;
+      const k = Math.min((cx - 14) / Math.abs(dx || 1e-6), (cy - 14) / Math.abs(dy || 1e-6));
+      const ax = cx + dx * k, ay = cy + dy * k, a = Math.atan2(dy, dx);
+      g.fillStyle = 'rgba(0,0,0,0.55)';
+      g.beginPath(); g.moveTo(ax + Math.cos(a) * 7, ay + Math.sin(a) * 7); g.lineTo(ax + Math.cos(a + 2.4) * 6, ay + Math.sin(a + 2.4) * 6); g.lineTo(ax + Math.cos(a - 2.4) * 6, ay + Math.sin(a - 2.4) * 6); g.fill();
+      g.fillStyle = pl.downed ? '#e7b0a6' : col;
+      g.beginPath(); g.moveTo(ax + Math.cos(a) * 6, ay + Math.sin(a) * 6); g.lineTo(ax + Math.cos(a + 2.4) * 5, ay + Math.sin(a + 2.4) * 5); g.lineTo(ax + Math.cos(a - 2.4) * 5, ay + Math.sin(a - 2.4) * 5); g.fill();
+      this.stext(tag, clamp(ax - Math.cos(a) * 12, 16, VIEW_W - 16), clamp(ay - Math.sin(a) * 12 - 3, 4, VIEW_H - 10), pl.downed ? '#e7b0a6' : col, 1, 'center');
+    }
+  },
+  // tela de entrar na sala: o código que o amigo mandou (5 letras e números)
+  drawJoin() {
+    const g = this.g, cx = VIEW_W / 2, y0 = 92;
+    g.fillStyle = 'rgba(6,8,12,0.55)'; g.fillRect(0, 0, VIEW_W, VIEW_H);
+    this.panel(cx - 130, y0, 260, 118, 0.78);
+    this.text('ENTRAR NA SALA', cx, y0 + 10, '#ece6d8', 2, 'center');
+    this.text('DIGITE O CÓDIGO QUE SEU AMIGO MANDOU', cx, y0 + 32, '#cfc8b8', 1, 'center');
+    const code = Net.typed || '';
+    for (let i = 0; i < 5; i++) {
+      const bx = cx - 70 + i * 29, by = y0 + 46;
+      g.fillStyle = 'rgba(0,0,0,0.45)'; g.fillRect(bx, by, 24, 26);
+      g.fillStyle = i === code.length && Math.floor(Game.time * 2) % 2 === 0 && !Net.role ? '#e0a84a' : 'rgba(236,230,216,0.35)';
+      g.fillRect(bx, by + 25, 24, 1);
+      if (code[i]) this.text(code[i], bx + 12, by + 6, '#ece6d8', 2, 'center');
+    }
+    const st = Net.status || (code.length === 5 ? 'ENTER PARA ENTRAR' : 'CTRL+V COLA O CÓDIGO');
+    this.wrap(st, 240).forEach((l, i) => this.text(l, cx, y0 + 80 + i * 10, Net.failed ? '#e7b0a6' : Net.role ? '#e0b25a' : '#cfc8b8', 1, 'center'));
+    this.text('ENTER: ENTRAR   ESC: VOLTAR', cx, y0 + 104, '#8c8676', 1, 'center');
   },
   // botão do controle Xbox na cor dele (A verde, B vermelho, X azul, Y amarelo); no teclado, a tecla entre colchetes
   keyWidth(key) { return Input.lastDevice === 'pad' && PAD_COLORS[key] ? 9 : Font.width('[' + key + ']'); },

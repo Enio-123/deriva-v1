@@ -217,6 +217,7 @@ const Input = {
   init(target) {
     const block = new Set(['Tab', 'Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight']);
     window.addEventListener('keydown', e => {
+      if (typeof Net !== 'undefined' && Net.typeKey(e)) { e.preventDefault(); return; }
       if (block.has(e.code)) e.preventDefault();
       if (!e.repeat) { this.down.add(e.code); this.pressedRaw.add(e.code); }
       this.lastDevice = 'kb';
@@ -234,6 +235,16 @@ const Input = {
       this.lastDevice = 'kb';
     });
     target.addEventListener('contextmenu', e => e.preventDefault());
+    window.addEventListener('paste', e => { const t = e.clipboardData && e.clipboardData.getData('text'); if (t && typeof Net !== 'undefined') Net.paste(t); });
+  },
+  // roda fn como se nada estivesse apertado (online, com a pausa aberta o mundo segue sem o seu náufrago agir)
+  muted(fn) {
+    const s = [this.down, this.pressed, this.padDown, this.padPrev, this.move, this.aimStick, this.mouse.inside];
+    this.down = new Set(); this.pressed = new Set(); this.padDown = new Set(); this.padPrev = new Set();
+    this.move = { x: 0, y: 0 }; this.aimStick = { x: 0, y: 0 }; this.mouse.inside = false;
+    try { fn(); } finally {
+      [this.down, this.pressed, this.padDown, this.padPrev, this.move, this.aimStick] = s; this.mouse.inside = s[6];
+    }
   },
 
   // chamado uma vez por quadro

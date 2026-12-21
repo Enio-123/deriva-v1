@@ -99,7 +99,8 @@ const NO_MOVE = { x: 0, y: 0 };
 function playerCenter(p) { return { x: p.x, y: p.y - 9 }; }
 
 function hurtPlayer(p, dmg, fromX, fromY, cause) {
-  if (p.inv > 0 || p.dead) return false;
+  if (p.inv > 0 || p.dead || p.downed) return false;
+  if (p.remote) { p.inv = 0.5; Net.hurtRemote(p, dmg, fromX, fromY, cause); return true; }
   const R = raceRules(p);
   // autômato: o escudo segura um golpe de inimigo (fome, lava e água passam)
   if (p.shield && (!cause || cause === 'combate')) {
@@ -128,6 +129,12 @@ function hurtPlayer(p, dmg, fromX, fromY, cause) {
     return true;
   }
   if (p.hp > 0 && dmg >= 2 && !p.aboard) { p.downT = KNOCK_T; p.atkT = -1; p.combo = 0; p.queued = false; p.dodgeT = 0; }   // golpe forte derruba
+  // online: em vez de morrer, cai no chão e espera um amigo levantar
+  if (p.hp <= 0 && Net.role) {
+    p.downed = true; p.hp = 0; p.atkT = -1; p.combo = 0; p.queued = false; p.dodgeT = 0; p.downT = KNOCK_T * 0.6;
+    tocarSom('morte');   // o aviso "VOCÊ CAIU" fica na tela enquanto estiver no chão
+    return true;
+  }
   if (p.hp <= 0) { p.dead = true; p.deadT = 0; p.atkT = -1; tocarSom('morte'); Game.onDeath(cause || 'combate'); }
   else if (p.hp <= 2) tocarSom('vida_baixa');
   return true;
@@ -138,6 +145,8 @@ function updatePlayer(p, dt) {
   if (p.hurtT > 0) p.hurtT -= dt;
   if (p.dodgeCd > 0) p.dodgeCd -= dt;
   if (p.dead) { p.deadT += dt; return; }
+  // caído (online): deitado até um amigo levantar; sem fome, sem andar
+  if (p.downed) { p.downT = KNOCK_T * 0.6; p.moving = false; p.vx = 0; p.vy = 0; p.atkT = -1; p.dodgeT = 0; return; }
 
   // mantimentos (cada raça gasta num ritmo)
   const R = raceRules(p);
@@ -312,6 +321,7 @@ function swingHits(p) {
     if (d > 6 && Math.abs(angDiff(p.aim, Math.atan2(dy, dx))) > arc) continue;
     p.hitSet.add(e);
     hitEnemy(e, dmg, Math.cos(p.aim), Math.sin(p.aim), p.combo === 2);
+    if (e.net) Net.hitRemote(e, dmg, Math.cos(p.aim), Math.sin(p.aim), p.combo === 2);   // amigo: o anfitrião aplica no inimigo de verdade
   }
 }
 
@@ -436,6 +446,8 @@ function updateBoat(b, dt, driver) {
   const perp = -hy * W.x + hx * W.y;
   b.vl = lerp(b.vl, driver ? perp * 0.05 * (0.3 + b.sail) : 0, 1 - Math.exp(-1.5 * dt));
   if (!driver) b.v += (0 - b.v) * (1 - Math.exp(-1.2 * dt));
+  // online: cada tripulante remando empurra um pouco (até 24 + 5 por remador)
+  if (b.crewRow > 0) { const cap = 24 + 5 * b.crewRow; if (b.v < cap) b.v = Math.min(cap, b.v + 16 * b.crewRow * dt); }
   // vela vai para o lado de sotavento; no contra-vento ela paneja
   const boomTarget = -side * (0.15 + Math.min(1.35, theta * 0.48));
   b.luff = pol <= 0.05 && b.sail > 0.05 ? 1 : 0;
@@ -515,12 +527,14 @@ function makeEnemy(kind, x, y, biome, rng) {
 }
 
 // golpe com mais peso: o 3º golpe do combo congela mais, treme mais e solta mais faísca
-function hitEnemy(e, dmg, dx, dy, heavy) {
+function hitEnemy(e, dmg, dx, dy, heavy, quiet) {
   e.hp -= dmg; e.flash = 0.12;
   e.kx = dx * (heavy ? 175 : 140); e.ky = dy * (heavy ? 175 : 140);
   e.state = 'stun'; e.t = 0.3;
-  Game.shake(heavy ? 3.5 : 2, heavy ? 0.16 : 0.1); Game.hitStop = heavy ? 0.09 : 0.045;
-  Input.rumble(heavy ? 0.6 : 0.35, heavy ? 130 : 80);
+  if (!quiet) {
+    Game.shake(heavy ? 3.5 : 2, heavy ? 0.16 : 0.1); Game.hitStop = heavy ? 0.09 : 0.045;
+    Input.rumble(heavy ? 0.6 : 0.35, heavy ? 130 : 80);
+  }
   tocarSom(heavy ? 'acerto_forte' : 'acerto');
   // faíscas na direção do corte
   const ca = Math.atan2(dy, dx), ns = heavy ? 12 : 6;
@@ -529,7 +543,7 @@ function hitEnemy(e, dmg, dx, dy, heavy) {
     Particles.add({ x: e.x, y: e.y - 2, z: 4, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, vz: 10 + Math.random() * 30, grav: 140, drag: 2.5, life: 0.16 + Math.random() * 0.16, c: [3.2, 2.6, 1.6, 1], add: true, w: 1.5, h: 1 });
   }
   e.dustT = heavy ? 0.3 : 0.18;   // poeira enquanto escorrega no empurrão
-  if (Settings.data.danoNum) HUD.popup('-' + dmg, e.x, e.y - 16, heavy ? '#ffcf6e' : '#ece6d8');
+  if (Settings.data.danoNum && !quiet) HUD.popup('-' + dmg, e.x, e.y - 16, heavy ? '#ffcf6e' : '#ece6d8');
   const col = e.kind === 'ember' ? [3.2, 1.3, 0.25, 1] : [0.85, 0.75, 0.45, 1];
   Particles.burst(e.x, e.y, e.kind === 'ember' ? 9 : 3, 7, { c: col, add: e.kind === 'ember', speed: 60, up: 40, grav: 150, life: 0.45, lit: e.kind !== 'ember' });
   if (e.hp <= 0) {
@@ -542,7 +556,7 @@ function hitEnemy(e, dmg, dx, dy, heavy) {
     } else {
       Particles.burst(e.x, e.y, 3, 16, { c: [0.35, 0.3, 0.22, 1], speed: 55, up: 50, grav: 160, life: 0.7, lit: true, w: 2, h: 1 });
     }
-    if (Math.random() < 0.35) Game.dropFruit(e.x, e.y);
+    if (Net.role !== 'guest' && Math.random() < 0.35) Game.dropFruit(e.x, e.y);
   }
 }
 
@@ -551,7 +565,7 @@ function updateEnemy(e, dt, p) {
   if (e.flash > 0) e.flash -= dt;
   e.anim += dt;
   const night = Game.env ? Game.env.night : 0;
-  const onLand = !p.aboard && !p.dead;
+  const onLand = !p.aboard && !p.dead && !p.downed;
   const dx = p.x - e.x, dy = (p.y - (e.kind === 'ember' ? 4 : 0)) - e.y, dist = Math.hypot(dx, dy);
   const sense = (e.kind === 'ember' ? 120 : 95) + night * (p.lantern ? 70 : -20);
   let speed = 0, mvx = 0, mvy = 0;

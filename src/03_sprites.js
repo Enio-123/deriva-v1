@@ -125,12 +125,12 @@ SB.K = 1;
 function leafN(ux, uy, s) { return vnoise(ux / 1.15, uy / 1.15, s) * 0.6 + vnoise(ux / 0.5, uy / 0.5, s + 1) * 0.4; }
 
 const Sprites = {
-  size: 1024, K: 1, defs: {},
+  size: 1024, h: 1024, K: 1, defs: {},
   _x: 1, _y: 1, _row: 0, A: null, N: null, E: null,
 
   add(name, img, px, py, flat, foot) {
     if (this._x + img.w + 1 > this.size) { this._x = 1; this._y += this._row + 1; this._row = 0; }
-    if (this._y + img.h + 1 > this.size) throw new Error('Atlas cheio');
+    if (this._y + img.h + 1 > this.h) throw new Error('Atlas cheio');
     const ox = this._x, oy = this._y;
     for (let y = 0; y < img.h; y++) for (let x = 0; x < img.w; x++) {
       const si = (y * img.w + x) * 4, di = ((oy + y) * this.size + ox + x) * 4;
@@ -148,9 +148,10 @@ const Sprites = {
     // densidade dos sprites = densidade da tela (2 em 960x540)
     this.K = SB.K = K || 1;
     this.size = 1024 * this.K;
+    this.h = 1280 * this.K;   // mais alto que largo: embaixo ficam as faixas dos náufragos dos amigos (online)
     this.defs = {}; this._x = 1; this._y = 1; this._row = 0;
-    const S = this.size;
-    this.A = new Uint8Array(S * S * 4); this.N = new Uint8Array(S * S * 4); this.E = new Uint8Array(S * S * 4);
+    const S = this.size, H = this.h;
+    this.A = new Uint8Array(S * H * 4); this.N = new Uint8Array(S * H * 4); this.E = new Uint8Array(S * H * 4);
     const rng = makeRng(90210);
     // o náufrago primeiro: a faixa dele no atlas fica reservada para trocar de visual sem refazer o resto
     Character.build(Character.load());
@@ -160,7 +161,8 @@ const Sprites = {
     this.buildEnemies();
     this.buildPickups();
     this.buildLife();
-    return { size: S, a: this.A, n: this.N, e: this.E };
+    Character.reserveSlots(3);
+    return { size: S, h: H, a: this.A, n: this.N, e: this.E };
   },
 
   // ---------- lanterna de mão e pedaços de pano e cabelo (balançam no jogo) ----------
