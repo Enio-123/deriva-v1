@@ -10,6 +10,9 @@
 // Dentro da página do claude.ai o navegador bloqueia a conexão: o
 // online funciona pelo link do GitHub Pages ou pelo arquivo.
 // ============================================================
+// onde cada um está (masmorra, mata, fundo e porto são de cada um: o náufrago some do mar dos outros)
+const NET_AWAY = { masmorra: 1, selva: 2, fundo: 3, porto: 4 };
+const NET_AWAY_TXT = ['', 'NA MASMORRA', 'NA MATA FECHADA', 'MERGULHANDO', 'NO PORTO'];
 const NET_URL = 'wss://zsynyzsaoewqxdbrkpvk.supabase.co/realtime/v1/websocket';
 const NET_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InpzeW55enNhb2V3cXhkYnJrcHZrIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTY3NzA0NjMsImV4cCI6MjExMjM0NjQ2M30.1bOsmXK59QcN9RzKKPTTXmNGWRG0YygnUEKGgBk1erg';
 const NET_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';   // sem O, 0, I e 1 (não confundem ao ditar)
@@ -266,7 +269,7 @@ const Net = {
   },
   packPlayer(p) {
     const f = (p.aboard ? 1 : 0) | (p.dead ? 2 : 0) | (p.moving ? 4 : 0) | (p.lantern ? 8 : 0) | (p.wading ? 16 : 0) | (p.downed ? 32 : 0) | (p.shield ? 64 : 0);
-    return [netR1(p.x), netR1(p.y), netR1(p.z), p.oct | 0, f, netR2(p.anim), netR2(p.atkT), netR2(p.atkDur), p.combo | 0, netR2(p.dodgeT), netR2(p.hurtT), netR2(p.deadT), netR2(p.downT), netR2(p.inv), p.hp, p.maxHp, Math.round(p.food), netR2(p.wet), netR2(p.dirt), p.dirtType | 0, netR2(p.wetLow), netR2(p.rowT || 0)];
+    return [netR1(p.x), netR1(p.y), netR1(p.z), p.oct | 0, f, netR2(p.anim), netR2(p.atkT), netR2(p.atkDur), p.combo | 0, netR2(p.dodgeT), netR2(p.hurtT), netR2(p.deadT), netR2(p.downT), netR2(p.inv), p.hp, p.maxHp, Math.round(p.food), netR2(p.wet), netR2(p.dirt), p.dirtType | 0, netR2(p.wetLow), netR2(p.rowT || 0), NET_AWAY[Game.scene] || 0];
   },
   unpackPlayer(pl, s) {
     if (!pl || !s) return;
@@ -276,6 +279,7 @@ const Net = {
     pl.aboard = !!(f & 1); pl.dead = !!(f & 2); pl.moving = !!(f & 4); pl.lantern = !!(f & 8); pl.wading = !!(f & 16); pl.downed = !!(f & 32); pl.shield = !!(f & 64);
     pl.anim = s[5]; pl.atkT = s[6]; pl.atkDur = s[7] || 0.3; pl.combo = s[8]; pl.dodgeT = s[9]; pl.hurtT = s[10]; pl.deadT = s[11]; pl.downT = s[12]; pl.inv = s[13];
     pl.hp = s[14]; pl.maxHp = s[15]; pl.food = s[16]; pl.wet = s[17]; pl.dirt = s[18]; pl.dirtType = s[19]; pl.wetLow = s[20]; pl.rowT = s[21];
+    pl.away = s[22] || 0;
     if (!pl.placed || Math.hypot(pl.tx - pl.x, pl.ty - pl.y) > 90) { pl.x = pl.tx; pl.y = pl.ty; pl.placed = true; }
     pl.last = s; pl.seen = performance.now();
     if (pl.downed && !wasDown) HUD.toast('Um amigo caiu', 'Chegue perto dele e segure ' + Input.label('interact') + ' para levantar');
@@ -573,7 +577,7 @@ const Net = {
     this.reviveWho = best;
     if (Input.isDown('interact')) {
       this.reviveT += dt;
-      if (this.reviveT >= 1.6) { this.reviveT = 0; best.downed = false; this.reviveSent(best.netId); HUD.popup('DE PÉ!', best.x, best.y - 28, '#9fd27a'); tocarSom('levantar'); }
+      if (this.reviveT >= 1.6) { this.reviveT = 0; best.downed = false; this.reviveSent(best.netId); HUD.popup('DE PÉ!', best.x, best.y - 28, '#9fd27a'); tocarSom('levantar'); Registro.unlock('ninguem'); }
     } else this.reviveT = Math.max(0, this.reviveT - dt * 2);
     return best;
   },

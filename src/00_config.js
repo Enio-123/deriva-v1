@@ -2,7 +2,7 @@
 // ============================================================
 // CONFIGURAÇÃO
 // ============================================================
-const DERIVA_VERSION = '0.1.8';
+const DERIVA_VERSION = '0.2.0';
 
 // Online (etapa 5). Preencha para ativar o coop.
 const SUPABASE_URL = '';
@@ -36,7 +36,7 @@ const CELL = 1024;                // pedaço de mar: 64 x 64 tiles de 16 px
 const DAY_LENGTH = 480;           // ciclo de dia e noite em segundos (8 min)
 
 // Tipos de ilha implementados nesta etapa (os outros 4 chegam na etapa 3)
-const BIOME_NAMES = ['Dunas Vivas', 'Ilha Vermelha', 'Mata Selvagem', 'Ilha Vulcânica'];
-const BIOME_AMP = [12, 16, 20, 30];
+const BIOME_NAMES = ['Dunas Vivas', 'Ilha Vermelha', 'Mata Selvagem', 'Ilha Vulcânica', 'Cidade Afundada', 'Recife das Ondas', 'Bosque de Esporos', 'Cemitério de Navios'];
+const BIOME_AMP = [12, 16, 20, 30, 8, 7, 18, 10];
 
 const STORAGE_PREFIX = 'deriva:';

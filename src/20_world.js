@@ -20,7 +20,21 @@ const PROPS = {
   debris: { r: 7, solid: true },
   basalt: { r: 8, solid: true },
   obsidian: { r: 4, solid: true },
+  casa: { r: 10, solid: true },
+  farol: { r: 7, solid: true, light: { r: 60, c: [2.2, 1.8, 1.0], z: 30, night: true } },
+  pier: { r: 0, solid: false },
   vent: { r: 6, solid: true, light: { r: 70, c: [1.6, 0.55, 0.12], z: 6, flicker: true } },
+  // etapa 5: ilhas novas, masmorras, forja e estufa
+  coluna: { r: 5, solid: true },
+  ruina: { r: 7, solid: true },
+  coral: { r: 4, solid: true },
+  cogumelo: { r: 3, solid: true, canopy: true, trunk: 2, light: { r: 42, c: [0.35, 0.25, 0.7], z: 12, night: true } },
+  naufragio: { r: 12, solid: true },
+  lapide: { r: 2, solid: true },
+  estufa: { r: 13, solid: true },
+  forja: { r: 8, solid: true, light: { r: 55, c: [1.7, 0.6, 0.15], z: 6, flicker: true } },
+  entrada: { r: 0, solid: false },
+  trilha: { r: 0, solid: false },
 };
 
 // tabela de sorteio por tipo de ilha: [nome, peso, condição]
@@ -33,8 +47,16 @@ const PROP_TABLE = [
   [['tree_mata', 0.42], ['fern', 0.30], ['rock_mata', 0.08], ['glowshroom', 0.10], ['palm', 0.25, t => t.h < 5]],
   // Ilha Vulcânica
   [['rock_vulcanica', 0.30], ['basalt', 0.16], ['obsidian', 0.12], ['vent', 0.035], ['shrub', 0.05]],
+  // Cidade Afundada
+  [['coluna', 0.34], ['ruina', 0.3], ['shrub', 0.12], ['coral', 0.08, t => t.h < 3]],
+  // Recife das Ondas
+  [['coral', 0.6], ['rock_dunas', 0.14], ['palm', 0.2, t => t.h < 4]],
+  // Bosque de Esporos
+  [['cogumelo', 0.34], ['glowshroom', 0.36], ['fern', 0.2], ['rock_mata', 0.07]],
+  // Cemitério de Navios
+  [['naufragio', 0.1], ['lapide', 0.32], ['bones', 0.06], ['debris', 0.16], ['rock_vulcanica', 0.14]],
 ];
-const PROP_DENSITY = [1 / 520, 1 / 600, 1 / 260, 1 / 480];
+const PROP_DENSITY = [1 / 520, 1 / 600, 1 / 260, 1 / 480, 1 / 400, 1 / 330, 1 / 230, 1 / 420];
 
 const World = {
   islands: new Map(),   // id -> estado da ilha (objetos, grade de colisão, inimigos)
@@ -53,8 +75,15 @@ const World = {
   },
 
   generate(isl) {
+    // a maré não pode mudar onde as coisas nascem (a mesma ilha sai igual a qualquer hora)
+    const tide = TIDE_H; TIDE_H = 0;
+    try { const st = this.generate0(isl); if (typeof Ilhas !== 'undefined') Ilhas.after(st); return st; } finally { TIDE_H = tide; }
+  },
+  generate0(isl) {
     const rng = makeRng(Math.floor(hash3(isl.ci, isl.cj, WORLD_SEED + 101) * 4294967295));
     const st = { isl, props: [], grid: new Map(), enemies: null, fruits: [], visited: this.visited.has(isl.cx + ',' + isl.cy), size: isl.r < 210 ? 0 : isl.r < 320 ? 1 : 2 };
+    if (isl.port) this.portProps(isl, st, rng);
+    if (typeof Ilhas !== 'undefined') Ilhas.features(isl, st, rng);
     const table = PROP_TABLE[isl.biome];
     const total = table.reduce((a, e) => a + e[1], 0);
     const R = isl.r * 1.4;
@@ -77,6 +106,7 @@ const World = {
       const x = isl.cx + (rng() * 2 - 1) * R, y = isl.cy + (rng() * 2 - 1) * R;
       const t = terrainAt(x, y);
       if (!t.island || t.island.id !== isl.id || t.h < 1.4 || t.lava > 0.05) continue;
+      if (st.clear && st.clear.some(c => Math.hypot(c.x - x, c.y - y) < c.r)) continue;
       // sorteio com peso, respeitando a condição de cada tipo
       let pick = null;
       for (let k = 0; k < 3 && !pick; k++) {
@@ -101,7 +131,7 @@ const World = {
       }
     }
     // frutas (mantimentos): mais na mata e perto das palmeiras
-    const nf = [3, 2, 6, 2][isl.biome] + st.size * 2;
+    const nf = [3, 2, 6, 2, 2, 3, 2, 1][isl.biome] + st.size * 2;
     for (let k = 0, made = 0; k < 60 && made < nf; k++) {
       const x = isl.cx + (rng() * 2 - 1) * isl.r, y = isl.cy + (rng() * 2 - 1) * isl.r;
       const t = terrainAt(x, y);
@@ -112,9 +142,46 @@ const World = {
     return st;
   },
 
+  // porto: píer na costa, casas perto dele e o farol em outra ponta (lugar seguro, sem inimigos)
+  portProps(isl, st, rng) {
+    const coast = (a) => {
+      let last = null;
+      for (let d = 0; d < isl.r * 2.2; d += 4) {
+        const x = isl.cx + Math.cos(a) * d, y = isl.cy + Math.sin(a) * d, h = terrainAt(x, y).h;
+        if (h < -0.4) return { x, y, last };
+        last = { x, y, h };
+      }
+      return null;
+    };
+    st.clear = [];
+    const a0 = rng() * Math.PI * 2;
+    const add = (p) => { st.props.push(p); const k = Math.floor(p.x / 32) + ',' + Math.floor(p.y / 32); let c = st.grid.get(k); if (!c) st.grid.set(k, c = []); c.push(p); };
+    const c = coast(a0);
+    if (c) {
+      // o píer começa na areia e entra 40 unidades no mar
+      const ang = a0;
+      st.pier = { x: c.x - Math.cos(ang) * 6, y: c.y - Math.sin(ang) * 6, ang, end: { x: c.x + Math.cos(ang) * 38, y: c.y + Math.sin(ang) * 38 } };
+      add({ kind: 'pier', def: PROPS.pier, x: st.pier.x, y: st.pier.y, v: 0, rot: ang - Math.PI / 2, flip: false, z: 0.2, space: 0, seed: rng(), under: true });
+      st.clear.push({ x: c.x, y: c.y, r: 46 });
+      for (let i = 0; i < 4; i++) {
+        const a = ang + Math.PI + (i - 1.5) * 0.5, d = 46 + (i % 2) * 22;
+        const x = c.x + Math.cos(a) * d, y = c.y + Math.sin(a) * d, h = terrainAt(x, y).h;
+        if (h < 1.6) continue;
+        add({ kind: 'casa', def: PROPS.casa, x: Math.round(x), y: Math.round(y), v: i % 3, rot: a + Math.PI / 2, flip: false, z: h, space: 18, seed: rng() });
+        st.clear.push({ x, y, r: 20 });
+      }
+    }
+    const f = coast(a0 + Math.PI * 0.8);
+    if (f && f.last) {
+      add({ kind: 'farol', def: PROPS.farol, x: Math.round(f.last.x), y: Math.round(f.last.y), v: 0, rot: 0, flip: false, z: Math.max(0, f.last.h), space: 14, seed: rng() });
+      st.farol = { x: f.last.x, y: f.last.y };
+      st.clear.push({ x: f.last.x, y: f.last.y, r: 18 });
+    }
+  },
   // inimigos nascem quando o jogador chega perto da ilha
   spawnEnemies(st) {
     const isl = st.isl;
+    if (isl.port) { st.enemies = []; return; }
     const rng = makeRng(Math.floor(hash3(isl.ci, isl.cj, WORLD_SEED + 202) * 4294967295) ^ (Game.expeditionSpawns++ * 7919));
     const list = [];
     const ring = Math.hypot(isl.cx - CELL / 2, isl.cy - CELL / 2) / CELL;
@@ -154,7 +221,7 @@ const World = {
     for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) {
       const cell = st.grid.get((gx + i) + ',' + (gy + j));
       if (!cell) continue;
-      for (const p of cell) if (p.def.solid && Math.abs(p.x - x) < r + p.def.r + 1 && Math.abs(p.y - y) < r + p.def.r + 1) fn(p);
+      for (const p of cell) if (p.def.solid && !p.gone && Math.abs(p.x - x) < r + p.def.r + 1 && Math.abs(p.y - y) < r + p.def.r + 1) fn(p);
     }
   },
 

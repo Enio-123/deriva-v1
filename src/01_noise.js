@@ -50,12 +50,35 @@ function islandAt(ci, cj) {
     r: 150 + 270 * Math.pow(hash3(ci, cj, seed + 14), 1.3),
     biome: Math.floor(hash3(ci, cj, seed + 15) * 4),
   };
-  if (v) v.id = ci + ',' + cj;
+  // ilhas novas (etapa 5): só a partir de 3 células do começo, para o porto inicial ser sempre comum
+  if (v && !start && (Math.abs(ci) > 2 || Math.abs(cj) > 2) && hash3(ci, cj, seed + 19) < 0.45) v.biome = 4 + Math.floor(hash3(ci, cj, seed + 20) * 4);
+  if (v) {
+    v.id = ci + ',' + cj;
+    // porto (1 em ~8 ilhas, sempre um perto do começo), masmorra e área selvagem: só marcações, o terreno não muda
+    const pc = startPortCell();
+    v.port = !start && v.biome < 4 && (hash3(ci, cj, seed + 16) < 0.12 || (ci === pc[0] && cj === pc[1]));
+    v.ring = Math.floor(Math.hypot(v.cx - 0.5 * CELL, v.cy - 0.5 * CELL) / (CELL * 2.2));
+    // masmorra: todo tipo menos Mata (lá é a selva em primeira pessoa) e Recife (lá é a onda colossal)
+    v.dungeon = !start && !v.port && v.biome !== 5 && v.biome !== 2 && v.r > 170 && hash3(ci, cj, seed + 17) < 0.6;
+    v.wild = !start && !v.port && v.biome === 2 && v.r > 240;
+  }
   if (_islandCache.size > 4000) _islandCache.clear();
   _islandCache.set(key, v);
   return v;
 }
 
+// a primeira ilha vizinha do começo (numa ordem fixa) é sempre porto
+let _spc = null, _spcSeed = -1;
+function startPortCell() {
+  if (_spcSeed === WORLD_SEED && _spc) return _spc;
+  const order = [[1, 0], [0, 1], [-1, 0], [0, -1], [1, 1], [-1, 1], [1, -1], [-1, -1], [2, 0], [0, 2], [-2, 0], [0, -2], [2, 1], [1, 2], [-2, 1], [-1, 2], [2, -1], [1, -2], [-2, -1], [-1, -2]];
+  _spc = [99999, 99999];
+  for (const [i, j] of order) if (hash3(i, j, WORLD_SEED + 11) <= 0.62) { _spc = [i, j]; break; }
+  _spcSeed = WORLD_SEED;
+  return _spc;
+}
+// maré da Cidade Afundada (0 a 3,2): abaixa o chão de lá (a água sobe) na CPU e na GPU (uTide)
+let TIDE_H = 0;
 // Resultado reaproveitado para não criar objetos a cada consulta
 const _T = { h: 0, s: 0, biome: 0, lava: 0, island: null };
 function terrainAt(px, py) {
@@ -86,6 +109,7 @@ function terrainAt(px, py) {
     h += (dn - 0.5) * 4 * Math.min(1, -best * 5);
     if (h < -60) h = -60;
   }
+  if (bb === 4 && TIDE_H > 0) h -= TIDE_H * Math.min(1, Math.max(0, 1 + best * 10));
   _T.h = h; _T.s = best; _T.biome = bb; _T.lava = lava; _T.island = bi;
   return _T;
 }
@@ -105,6 +129,7 @@ function makeRng(seed) {
 
 const GLSL_NOISE = `
 uniform int uSeed;
+uniform float uTide;
 float hash3(int ix, int iy, int s){
   uint h = uint(ix)*374761393u + uint(iy)*668265263u + uint(s)*1442695041u;
   h = (h ^ (h >> 13u)) * 1274126177u;
@@ -133,10 +158,11 @@ bool islandAt(int ci, int cj, out vec3 cr, out int biome){
     cr.y = (float(cj) + 0.3 + 0.4*hash3(ci,cj,uSeed+13))*CELL;
     cr.z = 150.0 + 270.0*pow(hash3(ci,cj,uSeed+14), 1.3);
     biome = int(floor(hash3(ci,cj,uSeed+15)*4.0));
+    if((abs(ci) > 2 || abs(cj) > 2) && hash3(ci,cj,uSeed+19) < 0.45) biome = 4 + int(floor(hash3(ci,cj,uSeed+20)*4.0));
   }
   return true;
 }
-float biomeAmp(int b){ return b==0 ? 12.0 : (b==1 ? 16.0 : (b==2 ? 20.0 : 30.0)); }
+float biomeAmp(int b){ return b==0 ? 12.0 : (b==1 ? 16.0 : (b==2 ? 20.0 : (b==3 ? 30.0 : (b==4 ? 8.0 : (b==5 ? 7.0 : (b==6 ? 18.0 : 10.0)))))); }
 // x = altura, y = forma da ilha (s), z = tipo de ilha, w = lava
 vec4 terrain(vec2 p){
   int ci = int(floor(p.x/CELL)), cj = int(floor(p.y/CELL));
@@ -162,6 +188,7 @@ vec4 terrain(vec2 p){
     h += (dn-0.5)*4.0*min(1.0, -best*5.0);
     h = max(h, -60.0);
   }
+  if(bb==4 && uTide > 0.0) h -= uTide*clamp(1.0 + best*10.0, 0.0, 1.0);
   return vec4(h, best, float(bb), lava);
 }
 `;

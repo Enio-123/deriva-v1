@@ -57,7 +57,7 @@ const Naufrago = {
   anchor(p, m, sx, sub) {
     return { x: p.x + sx * m[0], y: p.y + m[2] * CH.kD, h: m[1] + m[2] * CH.kD - sub };
   },
-  wadeSub(p) { return p.wading && !p.aboard ? clamp(-heightAt(p.x, p.y) * 1.6, 0, 7) : 0; },
+  wadeSub(p) { if (p.swim && !p.aboard) return 19 + Math.sin(Game.time * 2.2) * 0.8; return p.wading && !p.aboard ? clamp(-heightAt(p.x, p.y) * 1.6, 0, 7) : 0; },
 
   // ---------- passo fixo (60 por segundo) ----------
   update(p, b, dt) {
@@ -120,8 +120,9 @@ const Naufrago = {
         const sp = shape.pts[i], tx = r0.x + shape.bx * sp[0], ty = r0.y + shape.by * sp[0], th = r0.h + sp[1];
         ax += (tx - q.x) * shape.k; ay += (ty - q.y) * shape.k; ah += (th - q.h) * shape.k;
       }
-      const fk = ws * drag * 0.55 * tip * flut;
-      ax += -W.y / ws * fk; ay += W.x / ws * fk; ah += ws * flut * 1.2 * tip;
+      // tremular: pano solto tremula muito; o rabo do gato (com forma) só balança um pouco
+      const fs = shape ? 0.3 : 1, fk = ws * drag * 0.55 * tip * flut * fs;
+      ax += -W.y / ws * fk; ay += W.x / ws * fk; ah += ws * flut * 1.2 * tip * fs;
       q.ox = q.x; q.oy = q.y; q.oh = q.h;
       q.x += vx * dt * 0.99 + ax * dt * dt; q.y += vy * dt * 0.99 + ay * dt * dt; q.h += vh * dt * 0.99 + ah * dt * dt;
     }
@@ -331,7 +332,7 @@ const Click = {
   // dá para pisar aqui? (terra ou raso, longe da lava, sem pedra ou árvore)
   free(x, y) {
     const t = terrainAt(x, y);
-    const lavaOk = Game.player && raceRules(Game.player).lavaOk;   // filho da brasa pisa na lava
+    const lavaOk = Game.player && (raceRules(Game.player).lavaOk || Inv.hasRelic('brasa'));   // filho da brasa pisa na lava
     return t.h > -4 && (lavaOk || t.lava < 0.2) && !World.blocked(x, y, 3.5);
   },
   // clique onde não dá para pisar (lava, mar fundo, pedra): o alvo vira o ponto livre mais perto no caminho
@@ -376,12 +377,33 @@ const Click = {
         if (heightAt(qx, qy) < -1.5) { ex = qx; ey = qy; break; }
       }
       if (ex == null) return;
-      // para um pouco antes da beira, com a proa ainda na água
+      // para um pouco antes da beira, com a proa ainda na água; recife ali = outro ponto da beira perto
       const back = Math.min(26, Math.hypot(ex - b.x, ey - b.y));
-      b.course = { x: ex - dx / d * back, y: ey - dy / d * back, land: { x: w.x, y: w.y } };
+      let cx = ex - dx / d * back, cy = ey - dy / d * back;
+      if (this.reefAt(cx, cy)) { const alt = this.shoreFree(w, b); if (alt) { cx = alt.x; cy = alt.y; } }
+      b.course = { x: cx, y: cy, land: { x: w.x, y: w.y } };
     } else b.course = { x: w.x, y: w.y };
     b.furl = false;
     Naufrago.marker(w.x, w.y);
+  },
+  // pedra de recife perto deste ponto da água
+  reefAt(x, y) {
+    if (typeof Mar === 'undefined') return false;
+    return Mar.rocksNear(x, y, 34).some(r => Math.hypot(r.x - x, r.y - y) < r.r + 24);
+  },
+  // ponto da beira perto do clique, de frente para o barco, sem pedra de recife na chegada
+  shoreFree(w, b) {
+    const a0 = Math.atan2(b.y - w.y, b.x - w.x);
+    for (let k = 1; k <= 14; k++) for (const sg of [1, -1]) {
+      const a = a0 + sg * k * 0.12, ca = Math.cos(a), sa = Math.sin(a);
+      let ex = null, ey = null;
+      for (let s = 0; s < 300; s += 3) { const qx = w.x + ca * s, qy = w.y + sa * s; if (heightAt(qx, qy) < -1.5) { ex = qx; ey = qy; break; } }
+      if (ex == null) continue;
+      const x = ex + ca * 26, y = ey + sa * 26;
+      if (heightAt(x, y) > -2.5 || this.reefAt(x, y)) continue;
+      return { x, y };
+    }
+    return null;
   },
   update(p, b, dt) {
     p.clickMv = null; p.clickAtk = false; p.aimLock = null;

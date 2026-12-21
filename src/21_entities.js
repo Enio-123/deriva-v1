@@ -1,7 +1,6 @@
 // ============================================================
 // ENTIDADES: náufrago, barco, inimigos, frutas e partículas
 // ============================================================
-function tocarSom(nome) { /* áudio entra numa próxima versão: este é o único ponto de som */ }
 
 function angDiff(a, b) { let d = (b - a) % (Math.PI * 2); if (d > Math.PI) d -= Math.PI * 2; if (d < -Math.PI) d += Math.PI * 2; return d; }
 function clamp(v, a, b) { return v < a ? a : v > b ? b : v; }
@@ -161,8 +160,15 @@ function updatePlayer(p, dt) {
   // passando fome: meio coração a cada 20 s (sem empurrão; se estiver invencível, vem assim que passar)
   if (p.food <= 0) { p.starveT += dt; if (p.starveT > 20 && hurtPlayer(p, 1, p.x, p.y, 'fome')) p.starveT = 0; } else p.starveT = 0;
 
-  if (Input.wasPressed('item')) { p.lantern = !p.lantern; tocarSom(p.lantern ? 'lanterna_liga' : 'lanterna_desliga'); }
-  if (p.aboard) { if (p.burnT > 0) p.burnT = Math.max(0, p.burnT - dt * 0.5); return; }   // brasa seca no barco
+  // ferramenta na mão: lanterna liga e desliga; as outras (bombas, arco, gancho, pá) são usadas
+  if (Input.wasPressed('item') && !p.swim) {
+    if (p.aboard || Inv.d.tool === 'lanterna' || typeof Ferramentas === 'undefined') { p.lantern = !p.lantern; tocarSom(p.lantern ? 'lanterna_liga' : 'lanterna_desliga'); }
+    else Ferramentas.use(p);
+  }
+  if (!p.swim) p.stam = Math.min(100, (p.stam == null ? 100 : p.stam) + dt * 20);
+  if (p.aboard) { p.swim = false; if (p.burnT > 0) p.burnT = Math.max(0, p.burnT - dt * 0.5); return; }   // brasa seca no barco
+  // nadando na água funda: devagar, cansa, sem espada; C mergulha
+  if (p.swim) { updateSwim(p, dt, R); return; }
   // caído: sem andar, atacar ou esquivar até levantar (o empurrão do golpe ainda arrasta)
   const down = p.downT > 0;
   if (down) p.downT -= dt;
@@ -229,12 +235,18 @@ function updatePlayer(p, dt) {
   if (p.wading && p.dodgeT <= 0 && !R.wadeOk) { const k = 0.55 * (R.wadeK || 1); vx *= k; vy *= k; }   // tubarão anda normal; gato atola
 
   // movimento com colisão (eixo por eixo para deslizar nas bordas)
-  const walk = (x, y) => { const t = terrainAt(x, y); return t.h > -4.2; };
+  const walk = (x, y) => { const t = terrainAt(x, y); return t.h > -4.2 && !(Mundo2.wall && Mundo2.wall(x, y)); };
   p.vx = vx; p.vy = vy;   // a câmera que antecipa e as plantas leem isto
   const nx = p.x + vx * dt;
-  if (walk(nx, p.y)) p.x = nx;
+  const okX = walk(nx, p.y); if (okX) p.x = nx;
   const ny = p.y + vy * dt;
-  if (walk(p.x, ny)) p.y = ny;
+  const okY = walk(p.x, ny); if (okY) p.y = ny;
+  // andar para dentro da água funda (teclado ou analógico) vira nado depois de um instante
+  const pushing = (Input.move.x || Input.move.y) && !down && p.dodgeT <= 0 && p.atkT < 0;
+  if (pushing && (!okX || !okY) && terrainAt(p.x + vx * dt * 4, p.y + vy * dt * 4).h <= -4.2 && Game.scene === 'mar') {
+    p.swimPush = (p.swimPush || 0) + dt;
+    if (p.swimPush > 0.3) { p.swim = true; p.swimPush = 0; p.x += vx * dt * 3; p.y += vy * dt * 3; tocarSom('respingo'); Game.splat(p.x, p.y, 6, 1); if (!Game.hintsShown.nadar) Game.showHint('nadar'); }
+  } else p.swimPush = 0;
   World.pushOut(p, 4);
 
   const t = terrainAt(p.x, p.y);
@@ -250,7 +262,7 @@ function updatePlayer(p, dt) {
   }
   // lava queima e devolve para o último lugar seguro (longe da beira), sem empurrão de volta para ela
   // (o filho da brasa atravessa a lava sem se queimar)
-  if (t.lava > 0.45 && !R.lavaOk) {
+  if (t.lava > 0.45 && !R.lavaOk && !Inv.hasRelic('brasa')) {
     Particles.burst(p.x, p.y, 2, 10, { c: [3, 1.2, 0.2, 1], add: true, speed: 40, up: 50, grav: 60, life: 0.6 });
     hurtPlayer(p, 2, p.x, p.y, 'lava');
     p.x = p.lastSafe.x; p.y = p.lastSafe.y; p.kx = 0; p.ky = 0; p.dodgeT = 0;
@@ -312,7 +324,7 @@ function swingHits(p) {
   const c = playerCenter(p);
   const R = raceRules(p);
   const reach = (p.combo === 2 ? 26 : 23) * (R.reachK || 1), arc = p.combo === 2 ? 1.25 : 1.0;   // goblin: braço curto
-  const dmg = (p.combo === 2 ? 2 : 1) + (R.wadeDmg && p.wading ? R.wadeDmg : 0);
+  const dmg = (p.combo === 2 ? 2 : 1) + (R.wadeDmg && p.wading ? R.wadeDmg : 0) + Math.max(0, Inv.swordDmg() - 1);   // espada da forja e o Dente do Engolidor
   for (const e of Game.activeEnemies) {
     if (e.dead || p.hitSet.has(e)) continue;
     const ex = e.x, ey = e.y - (e.kind === 'ember' ? 9 : 2);
@@ -320,27 +332,45 @@ function swingHits(p) {
     if (d > reach + e.r) continue;
     if (d > 6 && Math.abs(angDiff(p.aim, Math.atan2(dy, dx))) > arc) continue;
     p.hitSet.add(e);
+    if (enemyBlocks(e, c.x, c.y)) continue;
     hitEnemy(e, dmg, Math.cos(p.aim), Math.sin(p.aim), p.combo === 2);
     if (e.net) Net.hitRemote(e, dmg, Math.cos(p.aim), Math.sin(p.aim), p.combo === 2);   // amigo: o anfitrião aplica no inimigo de verdade
   }
 }
 
+// fantasma meio sumido não leva golpe; caranguejo de coral segura golpe pela frente (casco duro)
+function enemyBlocks(e, fx, fy) {
+  if (e.biome === 7 && e.ghostA != null && e.ghostA < 0.6) { HUD.popup('SUMIU', e.x, e.y - 14, '#9fb8c8'); return true; }
+  if (e.biome === 5 && e.state !== 'stun' && Math.abs(angDiff(e.ang, Math.atan2(fy - e.y, fx - e.x))) < 0.9) {
+    HUD.popup('CASCO DURO', e.x, e.y - 14, '#e0b08a'); tocarSom('escudo');
+    Particles.burst(e.x, e.y, 4, 6, { c: [2.2, 2, 1.6, 1], add: true, speed: 60, up: 20, grav: 100, life: 0.25 });
+    e.state = 'recover'; e.t = 0.35;
+    return true;
+  }
+  return false;
+}
+
 // ---------- barco ----------
 function makeBoat() {
-  return { x: 0, y: 0, ang: 0, v: 0, vl: 0, sail: 0, hull: 100, turn: 0, rowT: 0, wakeT: 0, boom: 0, luff: 0, t: 0, bump: 0, sailDir: 0, course: null, furl: false, landAt: null, landAtT: 0 };
+  return { x: 0, y: 0, ang: 0, v: 0, vl: 0, sail: 0, hull: 100, hullMax: 100, water: 0, fire: 0, roll: 0, heel: 0, turn: 0, rowT: 0, wakeT: 0, boom: 0, luff: 0, t: 0, bump: 0, sailDir: 0, course: null, furl: false, landAt: null, landAtT: 0 };
 }
 
 // eficiência da vela pelo ângulo em relação ao vento (0 = contra o vento)
 function sailPolar(theta) {
-  const d = theta * 180 / Math.PI;
-  if (d < 38) return 0;
-  if (d < 60) return (d - 38) / 22 * 0.75;
+  const d = theta * 180 / Math.PI, up = typeof Inv !== 'undefined' && Inv.d ? Inv.upwind() : 38;
+  if (d < up) return 0;
+  if (d < 60) return (d - up) / (60 - up) * 0.75;
   if (d < 105) return 0.75 + (d - 60) / 45 * 0.25;
   return 1.0 - (d - 105) / 75 * 0.3;
 }
 
 // pontos do casco (proa, popa e laterais) para checar encalhe
-const HULL_PTS = [[22, 0], [-20, 0], [6, 9], [6, -9], [-10, 8], [-10, -8]];
+const HULL_TIERS = [
+  [[22, 0], [-20, 0], [6, 9], [6, -9], [-10, 8], [-10, -8]],
+  [[27, 0], [-27, 0], [8, 10], [8, -10], [-13, 9.5], [-13, -9.5]],
+  [[36, 0], [-34, 0], [10, 12], [10, -12], [-16, 11.5], [-16, -11.5]],
+];
+let HULL_PTS = HULL_TIERS[0];
 // quanto o casco está enfiado na terra (0 = livre)
 function hullPen(x, y, ang) {
   const hx = Math.cos(ang), hy = Math.sin(ang);
@@ -391,9 +421,38 @@ function updateBoat(b, dt, driver) {
           else if (C.tack * rel < -0.18) C.tack = -C.tack;
           head = up + C.tack * TACK_ANG;
         } else C.tack = 0;
+        // recifes: com pedra no caminho, vira para o desvio mais curto que deixa a passagem livre
+        let blocked = false;
+        const rocks = typeof Mar !== 'undefined' ? Mar.rocksNear(b.x, b.y, 70 + 2.4 * Math.abs(b.v)) : [];
+        if (rocks.length) {
+          const L = Math.min(d, 46 + 2.2 * Math.abs(b.v)), NEED = 14;
+          const clear = a => {
+            const ux = Math.cos(a), uy = Math.sin(a);
+            let m = 1e9;
+            for (const r of rocks) {
+              const rx = r.x - b.x, ry = r.y - b.y, t = rx * ux + ry * uy;
+              if (t < 4 || t > L + r.r) continue;
+              m = Math.min(m, Math.abs(rx * uy - ry * ux) - r.r);
+            }
+            return m;
+          };
+          if (clear(head) < NEED) {
+            let pick = null, bestA = head, bestM = -1e9;
+            for (const off of [0.2, 0.4, 0.6, 0.8, 1.0, 1.25, 1.5, 1.8]) {
+              for (const sg of (C.dodge || 1) > 0 ? [1, -1] : [-1, 1]) {
+                const a = head + off * sg, m = clear(a);
+                if (m >= NEED) { pick = a; C.dodge = sg; break; }
+                if (m > bestM) { bestM = m; bestA = a; }
+              }
+              if (pick != null) break;
+            }
+            head = pick != null ? pick : bestA;
+            blocked = pick == null;
+          } else C.dodge = 0;
+        }
         const da = angDiff(b.ang, head);
-        // freia antes: perto do alvo ou com terra logo à frente da proa
-        let goal = d < 2.4 * Math.abs(b.v) + 12 ? 0 : 1;
+        // freia antes: perto do alvo, com terra logo à frente da proa ou sem passagem entre as pedras
+        let goal = d < 2.4 * Math.abs(b.v) + 12 || blocked ? 0 : 1;
         if (goal) for (let s = 24, look = 24 + 2 * Math.abs(b.v); s <= look; s += 6) if (heightAt(b.x + hx * s, b.y + hy * s) > -2.5) { goal = 0; break; }
         mv = { x: clamp(da * 1.8, -1, 1), y: b.sail > goal + 0.04 ? 1 : b.sail < goal - 0.04 ? -1 : 0 };
       }
@@ -409,7 +468,7 @@ function updateBoat(b, dt, driver) {
     const sailDir = b.sail > s0 ? 1 : b.sail < s0 ? -1 : 0;
     if (sailDir && sailDir !== b.sailDir) tocarSom(sailDir > 0 ? 'vela_soltar' : 'vela_recolher');
     b.sailDir = sailDir;
-    const turnMax = 0.35 + Math.min(1, Math.abs(b.v) / 45) * 0.85;
+    const turnMax = (0.35 + Math.min(1, Math.abs(b.v) / 45) * 0.85) * (Inv.d ? Inv.turnK() : 1);
     b.turn = lerp(b.turn, mv.x * turnMax, 1 - Math.exp(-5 * dt));
     // remar: impulso curto, funciona contra o vento
     b.rowT -= dt;
@@ -439,12 +498,12 @@ function updateBoat(b, dt, driver) {
     if (penT > 0 && penT > pen0 + 0.01) { b.ang = pa; b.turn *= 0.3; }
   }
   hx = Math.cos(b.ang); hy = Math.sin(b.ang);
-  const target = Math.min(115, ws * 3.1 * pol * b.sail);
+  const target = Math.min(130, ws * 3.1 * pol * b.sail * (Inv.d ? Inv.speedK() : 1) * (1 - (b.water || 0) / 210));
   if (b.v < target) b.v += (target - b.v) * (1 - Math.exp(-0.55 * dt));
   else b.v += (target - b.v) * (1 - Math.exp(-(driver ? 0.45 : 1.6) * dt));
   // deriva lateral pelo vento (a quilha segura a maior parte); ancorado, não deriva
   const perp = -hy * W.x + hx * W.y;
-  b.vl = lerp(b.vl, driver ? perp * 0.05 * (0.3 + b.sail) : 0, 1 - Math.exp(-1.5 * dt));
+  b.vl = lerp(b.vl, driver ? perp * 0.05 * (0.3 + b.sail) * (Inv.d ? Inv.leewayK() : 1) : 0, 1 - Math.exp(-1.5 * dt));
   if (!driver) b.v += (0 - b.v) * (1 - Math.exp(-1.2 * dt));
   // online: cada tripulante remando empurra um pouco (até 24 + 5 por remador)
   if (b.crewRow > 0) { const cap = 24 + 5 * b.crewRow; if (b.v < cap) b.v = Math.min(cap, b.v + 16 * b.crewRow * dt); }
@@ -490,7 +549,7 @@ function updateBoat(b, dt, driver) {
   }
   if (b.bump > 0) b.bump -= dt;
   // o casco é consertado devagar enquanto o náufrago descansa em terra (até ter estaleiro)
-  if (!driver && b.hull < 100 && !Game.player.aboard) b.hull = Math.min(100, b.hull + dt * 1.5);
+  if (!driver && b.hull < (b.hullMax || 100) * 0.5 && !Game.player.aboard) b.hull = Math.min((b.hullMax || 100) * 0.5, b.hull + dt * 1.0);
 
   // esteira: rastro contínuo atrás da popa e ondas da proa
   b.wakeT -= dt;
@@ -569,6 +628,22 @@ function updateEnemy(e, dt, p) {
   const dx = p.x - e.x, dy = (p.y - (e.kind === 'ember' ? 4 : 0)) - e.y, dist = Math.hypot(dx, dy);
   const sense = (e.kind === 'ember' ? 120 : 95) + night * (p.lantern ? 70 : -20);
   let speed = 0, mvx = 0, mvy = 0;
+  // ilhas novas: esporado só anda quando ninguém olha (de dia, ou na luz da lanterna); fantasma some e volta
+  if (e.biome === 6) {
+    e.frozen = onLand && dist < 150 && (night < 0.45 || (p.lantern && dist < 95)) && Math.abs(angDiff(p.aim, Math.atan2(-dy, -dx))) < 1.2;
+    if (e.frozen) {
+      if (e.state === 'tell' || e.state === 'lunge') { e.state = 'chase'; e.t = 0.3; }
+      const kd0 = Math.exp(-12 * dt); e.kx *= kd0; e.ky *= kd0;
+      e.x += e.kx * dt; e.y += e.ky * dt; World.pushOut(e, e.r - 1);
+      return;
+    }
+  }
+  if (e.biome === 7) {
+    e.ghostT = (e.ghostT == null ? Math.random() * 5 : e.ghostT) + dt;
+    const ph = e.ghostT % 5;
+    e.ghostA = ph < 0.5 ? ph * 2 : ph < 3 ? 1 : ph < 3.5 ? 1 - (ph - 3) * 2 : 0;
+    if (e.ghostA < 0.6 && (e.state === 'tell' || e.state === 'lunge')) { e.state = 'chase'; e.t = 0.3; }
+  }
   e.t -= dt;
   switch (e.state) {
     case 'wander':
@@ -583,9 +658,9 @@ function updateEnemy(e, dt, p) {
     case 'chase': {
       if (!onLand || dist > sense * 1.6) { e.state = 'wander'; e.t = 0; break; }
       const want = e.kind === 'ember' ? 46 : 30;
-      if (dist > want) { mvx = dx / dist; mvy = dy / dist; speed = e.kind === 'ember' ? 34 : 44 + night * 10; }
+      if (dist > want) { mvx = dx / dist; mvy = dy / dist; speed = e.kind === 'ember' ? 34 : 44 + night * 10; if (e.biome === 4) speed *= 1 + TIDE_H / 4.5; if (e.biome === 6) speed *= 1.35; }
       else if (e.kind === 'ember' && dist < want - 14) { mvx = -dx / dist; mvy = -dy / dist; speed = 24; }
-      if (dist < want + 6) { e.state = 'tell'; e.t = e.kind === 'ember' ? 0.7 : 0.65; e.tellDur = e.t; tocarSom('inimigo_aviso'); }
+      if (dist < want + 6 && !(e.biome === 7 && e.ghostA < 0.6)) { e.state = 'tell'; e.t = e.kind === 'ember' ? 0.7 : 0.65; e.tellDur = e.t; tocarSom('inimigo_aviso'); }
       break;
     }
     case 'tell':

@@ -5,10 +5,14 @@ Jogo de sobrevivência no mar em pixel art, direto no navegador.
 **Jogar:** https://enio-123.github.io/deriva-v1/
 
 ## Controles
-- WASD ou clique: andar. No barco, clique na água para traçar o rumo.
+- WASD ou clique: andar. No barco, clique na água para traçar o rumo (W/S vela, A/D leme).
 - J ou clique no inimigo: atacar. Espaço: esquivar (no barco, remar).
-- E: embarcar e desembarcar. F: lanterna. Esc: pausa (salvar e sair, opções, modo foto).
-- Controle Xbox também funciona.
+- E: embarcar, desembarcar, abrir e falar. F: lanterna ou ferramenta na mão. Q: trocar de ferramenta.
+- Tab ou M: carta. G: pescar. Segure B: baldear. Segure R: consertar. C: mergulhar.
+- Esc: pausa (salvar e sair, opções, controles, modo foto). Controle Xbox também funciona.
+
+## Como zerar
+Vença os 8 chefes e junte as 8 relíquias. Com as 8, o Olho do Mar abre na carta: vença o Kraken ancião. Depois o mar continua aberto.
 
 ## Jogar com amigos (até 4)
 1. Abra o link acima. Nova expedição > **Com amigos: criar sala**. Aparece um código de 5 letras.

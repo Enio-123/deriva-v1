@@ -52,6 +52,7 @@ const Settings = {
       tremor: 100, semClaroes: false, daltonico: 0, daltForca: 100, hud: 1, danoNum: false, realce: true,
       vibrar: true, camera: 60, calibrado: false,
       scale: 'auto', px: 2,
+      volGeral: 80, volEfeitos: 80, volAmbiente: 70, volMusica: 60,
     };
   },
   load() {
@@ -188,6 +189,19 @@ const Dyn = {
   },
 };
 
+const PAD_NAMES = { 0: 'A', 1: 'B', 2: 'X', 3: 'Y', 4: 'LB', 5: 'RB', 6: 'LT', 7: 'RT', 8: 'View', 9: 'Menu', 10: 'L3', 11: 'R3', 12: 'Cima', 13: 'Baixo', 14: 'Esquerda', 15: 'Direita' };
+// nome curto de uma tecla para as dicas e o menu de trocar teclas
+function keyName(k) {
+  if (!k) return '-';
+  const fixed = { Mouse0: 'Clique', Mouse1: 'Botão do meio', Mouse2: 'Botão direito', Space: 'Espaço', Escape: 'Esc', Enter: 'Enter', Tab: 'Tab', Backspace: 'Apagar',
+    ShiftLeft: 'Shift', ShiftRight: 'Shift dir.', ControlLeft: 'Ctrl', ControlRight: 'Ctrl dir.', AltLeft: 'Alt', AltRight: 'Alt Gr', CapsLock: 'Caps',
+    ArrowUp: 'Seta cima', ArrowDown: 'Seta baixo', ArrowLeft: 'Seta esq.', ArrowRight: 'Seta dir.', Backquote: "'", Minus: '-', Equal: '=', Comma: ',', Period: '.', Slash: ';', Semicolon: 'Ç', BracketLeft: 'Acento', BracketRight: '[', Backslash: ']' };
+  if (fixed[k]) return fixed[k];
+  if (k.startsWith('Key')) return k.slice(3);
+  if (k.startsWith('Digit')) return k.slice(5);
+  if (k.startsWith('Numpad')) return 'Num ' + k.slice(6);
+  return k;
+}
 const DEFAULT_BINDINGS = {
   up: { keys: ['KeyW', 'ArrowUp'], pad: [12] },
   down: { keys: ['KeyS', 'ArrowDown'], pad: [13] },
@@ -200,7 +214,11 @@ const DEFAULT_BINDINGS = {
   dodge: { keys: ['Space'], pad: [1] },
   interact: { keys: ['KeyE'], pad: [0] },
   switch: { keys: ['KeyQ'], pad: [2] },
-  map: { keys: ['Tab'], pad: [8] },
+  map: { keys: ['Tab', 'KeyM'], pad: [8] },
+  fish: { keys: ['KeyG'], pad: [3] },
+  bail: { keys: ['KeyB'], pad: [4] },
+  repair: { keys: ['KeyR'], pad: [5] },
+  dive: { keys: ['KeyC'], pad: [10] },
   pause: { keys: ['Escape'], pad: [9] },
   confirm: { keys: ['Enter', 'Space', 'KeyE'], pad: [0] },
   back: { keys: ['Escape', 'Backspace'], pad: [1] },
@@ -218,9 +236,11 @@ const Input = {
     const block = new Set(['Tab', 'Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight']);
     window.addEventListener('keydown', e => {
       if (typeof Net !== 'undefined' && Net.typeKey(e)) { e.preventDefault(); return; }
+      if (typeof Remap !== 'undefined' && !e.repeat && Remap.capture(e.code)) { e.preventDefault(); return; }
       if (block.has(e.code)) e.preventDefault();
       if (!e.repeat) { this.down.add(e.code); this.pressedRaw.add(e.code); }
       this.lastDevice = 'kb';
+      Som.start();
     });
     window.addEventListener('keyup', e => { this.down.delete(e.code); });
     window.addEventListener('blur', () => { this.down.clear(); });
@@ -228,6 +248,7 @@ const Input = {
       const c = 'Mouse' + e.button;
       this.down.add(c); this.pressedRaw.add(c); this.lastDevice = 'kb';
       e.preventDefault();
+      Som.start();
     });
     window.addEventListener('mouseup', e => { this.down.delete('Mouse' + e.button); });
     window.addEventListener('mousemove', e => {
@@ -312,15 +333,8 @@ const Input = {
     const b = this.bindings[action];
     if (!b) return '';
     if (this.lastDevice === 'pad') {
-      const names = { 0: 'A', 1: 'B', 2: 'X', 3: 'Y', 4: 'LB', 5: 'RB', 6: 'LT', 7: 'RT', 8: 'View', 9: 'Menu' };
-      return names[b.pad[0]] || '?';
+      return PAD_NAMES[b.pad[0]] || '?';
     }
-    const k = b.keys[0];
-    if (k === 'Mouse0') return 'Clique';
-    if (k === 'Mouse2') return 'Botão direito';
-    if (k === 'Space') return 'Espaço';
-    if (k === 'Escape') return 'Esc';
-    if (k.startsWith('Key')) return k.slice(3);
-    return k;
+    return keyName(b.keys[0]);
   },
 };

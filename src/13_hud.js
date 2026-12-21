@@ -115,6 +115,23 @@ const HUD = {
   toast(title, sub) { this.toasts.push({ title, sub, t: 0, life: 4.2 }); if (this.toasts.length > 3) this.toasts.splice(0, this.toasts.length - 3); },
   popup(text, x, y, color) { this.popups.push({ text, x, y, t: 0, life: 1.1, color: color || '#ece6d8' }); },
   setHint(lines, life) { this.hint = { lines, t: 0, life: life || 12 }; },
+  // página de texto (garrafa, conversa, diário): Enter, clique ou Esc fecha
+  showPage(title, text, sub) {
+    const lines = this.wrap(text, 296), ty = 84;
+    const iy = ty + lines.length * 10 + (sub ? 18 : 6) + 6;
+    this.openMenu({
+      title, titleAt: [92, 58], box: [80, 46, 320, iy + 18 - 46, 0.9], dim: 0.35,
+      top: iy, lh: 14, width: 120, cx: 240, page: true,
+      items: [{ label: 'Fechar', action: () => this.closeMenu() }],
+      back: () => this.closeMenu(),
+      draw: () => {
+        lines.forEach((l, i) => this.stext(l, 92, ty + i * 10, '#ece6d8', 1));
+        if (sub) this.stext(sub, 92, ty + lines.length * 10 + 8, '#e0a84a', 1);
+      },
+    });
+  },
+  // conquista nova: aviso no canto de cima, em qualquer tela
+  achievement(name) { (this.achs || (this.achs = [])).push({ name, t: 0 }); tocarSom('conquista'); },
 
   update(dt) {
     const cur = this.toasts[0];
@@ -127,6 +144,7 @@ const HUD = {
     for (const p of this.popups) p.t += dt;
     this.popups = this.popups.filter(p => p.t < p.life);
     if (this.hint) { this.hint.t += dt; if (this.hint.t > this.hint.life) this.hint = null; }
+    if (this.achs && this.achs.length) { this.achs[0].t += dt; if (this.achs[0].t > 4.5) this.achs.shift(); }
   },
 
   // ---------- desenho principal ----------
@@ -146,7 +164,20 @@ const HUD = {
       if (G.mode === 'join') this.drawJoin();
     }
     if (this.menu) this.drawMenu();
+    this.drawAch();
     this.drawFps();
+    Cena.drawTrans(g);
+  },
+  drawAch() {
+    const a = this.achs && this.achs[0];
+    if (!a) return;
+    const g = this.g, w = Math.max(Font.width(a.name), Font.width('CONQUISTA')) + 20;
+    const slide = Math.min(1, a.t * 4, (4.5 - a.t) * 3), x = Math.round(VIEW_W - 6 - w * slide), y = 74;
+    this.panel(x, y, w, 26, 0.82);
+    this.g.fillStyle = '#e0a84a'; this.g.fillRect(x, y, 2, 26);
+    this.stext('CONQUISTA', x + 10, y + 5, '#e0a84a', 1);
+    this.stext(a.name, x + 10, y + 15, '#ece6d8', 1);
+    g.globalAlpha = 1;
   },
   // tamanho da HUD: Menor, Normal ou Maior sem quebrar o pixel (pixels inteiros na tela) ou Escondida
   sizeHud() {
@@ -174,13 +205,15 @@ const HUD = {
       g.fillStyle = gr; g.fillRect(0, 0, VIEW_W, VIEW_H);
     }
     // popups no mundo (+20, dano etc.)
+    const sm = Cena.is2D() ? Cena.mod(G.scene) : null;
     for (const q of this.popups) {
-      const s = G.worldToView(q.x, q.y - q.t * 14);
+      if (sm && !sm.toView) continue;
+      const s = sm ? sm.toView(q.x, q.y - q.t * 14) : G.worldToView(q.x, q.y - q.t * 14);
       g.globalAlpha = 1 - Math.max(0, (q.t - 0.6) / 0.5);
       this.stext(q.text, s.x, s.y, q.color, 1, 'center');
       g.globalAlpha = 1;
     }
-    if (Net.role && G.mode !== 'dead') this.drawFriends();
+    if (Net.role && G.mode !== 'dead' && !Cena.is2D()) this.drawFriends();
     if (G.mode === 'dead') return;
     // daqui para baixo a HUD segue o tamanho escolhido (presa aos cantos)
     const sc = this.sc, W = this.W, H = this.H;
@@ -197,6 +230,9 @@ const HUD = {
       const warn = p.food < 20 && (S.semClaroes || Math.floor(G.time * 3) % 2 === 0);
       g.fillStyle = warn ? '#d2493a' : '#d9a441';
       g.fillRect(fx + 11, fy + 3, Math.round(fw * p.food / 100), 3);
+      // conchas (dinheiro do porto)
+      this.icon('concha', fx + fw + 16, fy);
+      this.stext(String(Inv.d.conchas), fx + fw + 26, fy + 1, '#e8d8a8', 1);
       // lanterna acesa
       if (p.lantern) { this.icon('lantern', fx, fy + 10); this.stext('LANTERNA', fx + 10, fy + 11, '#e0b25a', 1); }
       // raça: escudo do autômato, vida extra do gato, brasa apagando na água
@@ -228,16 +264,37 @@ const HUD = {
       ty += 10;
 
       // barco: velocidade, vela e casco
-      if (p.aboard) {
+      if (p.aboard && G.scene === 'mar') {
         const b = G.boat;
         const kn = Math.abs(b.v) * 0.1;
         this.stext('BARCO ' + kn.toFixed(1).replace('.', ',') + ' NÓS', W - 8, ty, '#ece6d8', 1, 'right'); ty += 10;
         this.bar(W - 58, ty, 50, b.sail, '#e9e2cf', 'VELA'); ty += 9;
-        this.bar(W - 58, ty, 50, b.hull / 100, b.hull < 35 ? '#d2493a' : '#a8794a', 'CASCO'); ty += 9;
-        if (b.luff) { this.stext('CONTRA O VENTO', W - 8, ty + 2, '#e0a84a', 1, 'right'); }
-      } else if (G.boat.hull < 100) {
-        this.bar(W - 58, ty, 50, G.boat.hull / 100, '#a8794a', 'CASCO');
+        const hm = b.hullMax || 100;
+        this.bar(W - 58, ty, 50, b.hull / hm, b.hull < hm * 0.35 ? '#d2493a' : '#a8794a', 'CASCO'); ty += 9;
+        // água a bordo (pesa e afunda) e fogo
+        if (b.water > 0.5) { this.bar(W - 58, ty, 50, b.water / 100, b.water > 70 ? '#d2493a' : '#5d8fd0', 'ÁGUA'); ty += 9; }
+        if (b.fire > 0) { this.stext('FOGO A BORDO', W - 8, ty + 2, S.semClaroes || Math.floor(G.time * 4) % 2 ? '#ff9a5a' : '#e0a84a', 1, 'right'); ty += 10; }
+        if (p.bailing) { this.stext('BALDEANDO', W - 8, ty + 2, '#9cc8f0', 1, 'right'); ty += 10; }
+        else if (p.repairing) { this.stext('CONSERTANDO', W - 8, ty + 2, '#d9a441', 1, 'right'); ty += 10; }
+        if (b.luff) { this.stext('CONTRA O VENTO', W - 8, ty + 2, '#e0a84a', 1, 'right'); ty += 10; }
+      } else if (G.boat.hull < (G.boat.hullMax || 100) && G.scene === 'mar') {
+        this.bar(W - 58, ty, 50, G.boat.hull / (G.boat.hullMax || 100), '#a8794a', 'CASCO'); ty += 9;
       }
+      // ferramenta na mão (em terra, com mais de uma)
+      if (!p.aboard && Inv.d.tools.length > 1) {
+        const tl = Inv.d.tool, n = tl === 'bombas' ? ' ' + Inv.d.bombas : tl === 'arco' ? ' ' + Inv.d.flechas : '';
+        this.stext('NA MÃO: ' + TOOL_NAMES[tl].toUpperCase() + n, W - 8, ty + 2, '#cfc8b8', 1, 'right'); ty += 10;
+      }
+      // ponto marcado na carta: risco dourado na bússola e a distância
+      const wp = Mar.waypoint;
+      if (wp && G.scene === 'mar') {
+        const ref = p.aboard ? G.boat : p, a = Math.atan2(wp.y - ref.y, wp.x - ref.x), d = Math.hypot(wp.x - ref.x, wp.y - ref.y);
+        g.fillStyle = '#f2c46b';
+        for (let i = 9; i <= 15; i++) g.fillRect(Math.round(cx + Math.cos(a) * i), Math.round(cy + Math.sin(a) * i), 1, 1);
+        this.stext('MARCA ' + (d < 1000 ? Math.round(d) + ' M' : (d / 1000).toFixed(1).replace('.', ',') + ' KM'), W - 8, ty + 2, '#f2c46b', 1, 'right'); ty += 10;
+      }
+      Mundo2.drawHud(this, g, W, H, ty);
+      this.drawBoss();
     }
 
     // aviso de interação (fica mesmo com a HUD escondida: sem ele não dá para embarcar)
@@ -245,7 +302,7 @@ const HUD = {
     if (pr && !p.dead && !paused) {
       const key = Input.label('interact');
       const kw = this.keyWidth(key), w = kw + 4 + Font.width(pr) + 12;
-      const s = G.worldToView(p.x, p.y);
+      const s = G.promptPos || G.worldToView(p.x, p.y);
       const px = clamp(Math.round(s.x / sc - w / 2), 4, Math.floor(W - w - 4)), py = clamp(Math.round(s.y / sc + 10), 4, Math.floor(H - 18));
       this.panel(px, py, w, 14);
       this.keyBadge(key, px + 6, py + 3);
@@ -286,7 +343,7 @@ const HUD = {
     const G = Game, g = this.g, cols = ['#e8d8a8', '#8fc7ff', '#ffb28f', '#a8e89a'];
     for (const pl of Net.players.values()) {
       if (!pl.placed) continue;
-      const col = cols[pl.slot & 3], tag = 'J' + (pl.slot + 1) + (pl.downed ? ' CAÍDO' : '');
+      const col = cols[pl.slot & 3], tag = 'J' + (pl.slot + 1) + (pl.downed ? ' CAÍDO' : pl.away ? ' ' + NET_AWAY_TXT[pl.away] : '');
       const s = G.worldToView(pl.x, pl.y - (pl.aboard ? 24 : 32));
       if (s.x > 6 && s.x < VIEW_W - 6 && s.y > 6 && s.y < VIEW_H - 6) { this.stext(tag, s.x, s.y, pl.downed ? '#e7b0a6' : col, 1, 'center'); continue; }
       const cx = VIEW_W / 2, cy = VIEW_H / 2, dx = s.x - cx, dy = s.y - cy;
@@ -378,6 +435,14 @@ const HUD = {
         g.fillRect(x + b, y + r, 1, 1);
       }
     }
+    if (kind === 'concha') {
+      // concha de leque: raios claros e escuros
+      const rows = [0b0011100, 0b0111110, 0b1111111, 0b1111111, 0b0111110, 0b0011100, 0b0001000];
+      for (let r = 0; r < 7; r++) for (let b = 0; b < 7; b++) if (rows[r] & (64 >> b)) {
+        g.fillStyle = r === 6 ? '#b08a5a' : (b % 2 ? '#e8cfa0' : '#c99a62');
+        g.fillRect(x + b, y + r, 1, 1);
+      }
+    }
   },
   bar(x, y, w, v, color, label) {
     const g = this.g;
@@ -411,7 +476,7 @@ const HUD = {
     if (this.menuStack.length === 0) {
       this.stext('DERIVA', 240, 52, '#ece6d8', 4, 'center');
       this.stext('UM MAR SEM FIM. ILHAS QUE NINGUÉM VIU.', 240, 96, '#cfc8b8', 1, 'center');
-      this.text('V' + DERIVA_VERSION + ' · ETAPA 1.5 DE 8', VIEW_W - 8, VIEW_H - (Settings.data.fpsShow ? 20 : 10), 'rgba(236,230,216,0.55)', 1, 'right');
+      this.text('V' + DERIVA_VERSION, VIEW_W - 8, VIEW_H - (Settings.data.fpsShow ? 20 : 10), 'rgba(236,230,216,0.55)', 1, 'right');
     }
     this.drawToast();
   },
@@ -442,6 +507,17 @@ const HUD = {
       g.globalAlpha = 1;
     }
     this.drawToast();
+  },
+  // vida do chefe: barra no alto, no meio (cada cena chama enquanto a luta dura)
+  bossBar(name, frac, col) { this.boss = { name, frac: clamp(frac, 0, 1), col: col || '#b0402a', t: 0.2 }; },
+  drawBoss() {
+    const B = this.boss;
+    if (!B) return;
+    if ((B.t -= 1 / 60) <= 0) { this.boss = null; return; }
+    const g = this.g, W = this.W, bw = Math.min(220, W - 120), bx = Math.round(W / 2 - bw / 2), by = 15;
+    this.stext(B.name, Math.round(W / 2), 5, '#e7b0a6', 1, 'center');
+    g.fillStyle = 'rgba(0,0,0,0.65)'; g.fillRect(bx, by, bw + 2, 6);
+    g.fillStyle = B.col; g.fillRect(bx + 1, by + 1, Math.round(bw * B.frac), 4);
   },
   drawToast(cx) {
     cx = cx || 240;
@@ -478,12 +554,17 @@ const HUD = {
     const top = m.top || 128, lh = m.lh || 15;
     const w = m.width || 200, cx = m.cx || 240;
     const off = m.tabNames ? 1 : 0;   // menu com abas: a linha das abas fica acima da lista
+    // lista comprida (estaleiro, mercado): mostra só um pedaço e rola com a linha escolhida
+    const max = m.maxRows || 99, n = m.items.length - off;
+    const sc = n > max ? clamp(m.index - off - Math.floor(max / 2), 0, n - max) : 0;
+    m.scroll = sc; m.rows = Math.min(n, max);
     return m.items.map((it, i) => off && i === 0
-      ? { x: cx - w / 2, y: top - 17, w, h: 11 }
-      : { x: cx - w / 2, y: top + (i - off) * lh, w, h: Math.min(13, lh - 1) });
+      ? { x: (m.tabCx || cx) - (m.tabW || w) / 2, y: top - 17, w: m.tabW || w, h: 11 }
+      : (i - off < sc || i - off >= sc + max) ? { x: -999, y: -999, w: 0, h: 0, hidden: true }
+      : { x: cx - w / 2, y: top + (i - off - sc) * lh, w, h: Math.min(13, lh - 1) });
   },
   tabRects(m) {
-    const cx = m.cx || 240, gap = 10;
+    const cx = m.tabCx || m.cx || 240, gap = 10;
     const ws = m.tabNames.map(n => Font.width(n));
     const total = ws.reduce((a, b) => a + b, 0) + gap * (ws.length - 1);
     let x = Math.round(cx - total / 2);
@@ -510,6 +591,9 @@ const HUD = {
     const m = this.menu;
     if (!m) return;
     m.age = (m.age || 0) + dt;
+    // menus com lógica própria (carta, trocar teclas); esperando uma tecla, o resto para
+    if (m.tick) { m.tick(dt); if (this.menu !== m) return; }
+    if (m.frozen) { Input.mouse.moved = false; return; }
     // telas que abrem no meio da ação (fim da expedição) ignoram apertos por um instante
     if (m.lockT && m.age < m.lockT) { Input.mouse.moved = false; return; }
     // abas: LB e RB do controle ou 1 a 4 no teclado
@@ -597,15 +681,26 @@ const HUD = {
     // painel do lado: o jogo continua visível atrás (cada mudança aparece na hora)
     if (m.box) this.panel(m.box[0], m.box[1], m.box[2], m.box[3], m.box[4]);
     if (m.title) {
-      if (m.titleAt) this.stext(m.title, m.titleAt[0], m.titleAt[1], m.titleColor || '#ece6d8', 2);
+      if (m.titleAt) {
+        this.stext(m.title, m.titleAt[0], m.titleAt[1], m.titleColor || '#ece6d8', Font.width(m.title, 2) > (m.box ? m.box[2] - 24 : 400) ? 1 : 2);
+        if (m.sub) this.stext(typeof m.sub === 'function' ? m.sub() : m.sub, m.titleAt[0], m.titleAt[1] + 15, '#cfc8b8', 1);
+      }
       else {
         const top = m.top || 128, ns = m.subtitle ? m.subtitle.length : 0;
         this.stext(m.title, cx, top - 30 - ns * 12, m.titleColor || '#ece6d8', 2, 'center');
         if (m.subtitle) m.subtitle.forEach((s, i) => this.stext(s, cx, top - 8 - (ns - i) * 12, i === 0 ? '#e0a84a' : '#cfc8b8', 1, 'center'));
       }
     }
+    // setinhas quando a lista continua para cima ou para baixo
+    if (m.scroll > 0 || m.scroll + m.rows < m.items.length - (m.tabNames ? 1 : 0)) {
+      const top = m.top || 128, lh = m.lh || 15, x = (m.cx || 240) + (m.width || 200) / 2 - 6;
+      g.fillStyle = '#9c968a';
+      if (m.scroll > 0) for (let i = 0; i < 3; i++) g.fillRect(x - i, top - 6 + i, 1 + i * 2, 1);
+      if (m.scroll + m.rows < m.items.length - (m.tabNames ? 1 : 0)) for (let i = 0; i < 3; i++) g.fillRect(x - 2 + i, top + m.rows * lh + i - 1, 5 - i * 2, 1);
+    }
     m.items.forEach((it, i) => {
       const r = L[i];
+      if (r.hidden) return;
       if (it.tabs) { this.drawTabs(m, r, i === m.index); return; }
       const sel = i === m.index && !it.info;
       if (sel) this.panel(r.x, r.y - 2, r.w, r.h, 0.7);
@@ -634,7 +729,7 @@ const HUD = {
       const it = m.items[m.index];
       let d = it && it.desc;
       if (typeof d === 'function') d = d();
-      if (d) this.wrap(d, dw).slice(0, 3).forEach((l, j) => this.stext(l, dx, dy + j * 10, '#9c968a', 1));
+      if (d) this.wrap(d, dw).slice(0, m.descLines || 3).forEach((l, j) => this.stext(l, dx, dy + j * 10, '#9c968a', 1));
     }
     if (m.footer) this.stext(m.footer, cx, VIEW_H - 26, '#9c968a', 1, 'center');
     if (m.draw) m.draw(g);

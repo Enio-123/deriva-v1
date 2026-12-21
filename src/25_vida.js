@@ -183,7 +183,7 @@ const Vida = {
         ground.unshift({ k: -1e9, def: Sprites.get('fishs', 0), x, y, z: 0, rot: s.hd + Math.PI / 2 + Math.sin(f.ph) * 0.35, under: true });
       }
     }
-    const crabTint = [[1, 0.95, 0.9], [1.05, 0.75, 0.7], [0.95, 1, 0.9], [0.55, 0.5, 0.5]];
+    const crabTint = [[1, 0.95, 0.9], [1.05, 0.75, 0.7], [0.95, 1, 0.9], [0.55, 0.5, 0.5], [0.85, 0.95, 0.9], [1.1, 0.8, 0.7], [0.8, 0.7, 0.95], [0.7, 0.7, 0.7]];
     for (const c of this.crabs) {
       if (!inView(c.x, c.y)) continue;
       ground.push({ k: c.y, def: Sprites.get('crab', Math.floor(c.anim) % 2), x: c.x, y: c.y, z: c.z, rot: c.ang, tint: crabTint[c.biome] || null });
@@ -286,4 +286,5 @@ function strikeLightning(G) {
   for (let i = 0; i < 5; i++) { const nb = [bp[0] + 6 + Math.random() * 10, bp[1] + 7 + Math.random() * 6]; seg(bp, nb, 1, 0.16); bp = nb; }
   G.flashLights.push({ x: sx, y: sy, z: 70, r: 320, c: [1.25 * k, 1.35 * k, 1.7 * k], t: 0, life: gentle ? 0.6 : 0.32, shadow: true });
   if (heightAt(sx, sy) < 0) for (let i = 0; i < 4; i++) G.splat(sx + (Math.random() - 0.5) * 12, sy + (Math.random() - 0.5) * 8, 4, 1.2);
+  if (typeof Mar !== 'undefined') Mar.strike(sx, sy);
 }

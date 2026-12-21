@@ -1,4 +1,82 @@
-# DERIVA: notas (versão 0.1.8: jogar com amigos online)
+# DERIVA: notas (versão 0.2.0: todas as etapas)
+
+## O que entrou na 0.2.0 (etapas 2, 3, 4, 5, 6 e 8 numa entrega só)
+
+### Etapa 2: mar de verdade
+- Ondulação com peso: o barco sobe, desce, aderna e ganha ou perde velocidade pelo ângulo da onda.
+- Correntes no mar (setinhas na carta), casco com vida e água a bordo: segure **B** para baldear, segure **R** para consertar (gasta madeira). Barco cheio de água afunda.
+- Fogo a bordo, recifes escondidos pela neblina, bancos de areia, boias vermelhas e verdes, faróis nos portos.
+- Barcos mercantes no mar (dá para vender e comprar parado perto deles), 20 garrafas com o diário do Albatroz, curiosidades boiando e pesca com linha (**G**) e com rede (melhoria).
+
+### Etapa 3: porto e melhorias
+- Algumas ilhas são porto (sem inimigos). Atracar na ponta do píer leva para o porto (cena própria): Estaleiro, Mercado, Taverna, Pensão e Casa do mergulho.
+- Estaleiro: 11 linhas de melhoria (casco, velas, quilha, porão, arpão, canhões, lanterna de proa, luneta e rádio, rede, barcos novos, visual). Algumas pedem a planta, achada em masmorras, baús e naufrágios.
+- Taverna: contratos de entrega, resgate, pesca e escolta (até 3 ao mesmo tempo). O resgate tem um náufrago acenando na praia da ilha marcada (E leva ele junto; paga no próximo porto). Na escolta o mercante navega até o porto marcado; fique a menos de 600 m dele, longe por 25 s o contrato se perde.
+- Carta náutica (**Tab** ou **M**): ilhas vistas, portos, masmorras, X dos mapas do tesouro, contratos, correntes, a caveira da Fossa do Kraken e o Olho do Mar. Clique marca um ponto na bússola. Abas de porão, coleção e conquistas.
+- Forja nas ilhas vulcânicas grandes (espada e casco com obsidiana) e estufa nas ilhas vermelhas grandes (planta, espera 90 s, colhe mantimentos).
+
+### Etapa 4: debaixo d'água
+- No mar fundo o náufrago nada (cansa). **C** mergulha: o fundo é uma cena de lado feita do terreno de verdade embaixo de onde você pulou.
+- Fôlego, pressão e escuro com a profundidade; faca e arpão de mão; tubarões, polvos, enguias, águas-vivas, cachalotes, golfinhos e cardumes; naufrágios com baú, ostras com pérola, coral vermelho.
+- Casa do mergulho: máscara, nadadeiras, garrafa de ar e roupa. A Lula gigante mora no abismo.
+
+### Etapa 5: ilhas novas, masmorras e chefes
+- 4 ilhas novas no mar mais longe do começo:
+  - **Cidade Afundada**: a maré sobe e desce a cada 90 s (o chão some e volta) e os afogados ficam mais rápidos com a água alta.
+  - **Recife das Ondas**: onda colossal a cada 75 s com 8 s de aviso. No barco, proa ou popa para a onda; de lado ela arrebenta o casco. A pé, suba no alto. 5 ondas = conquista.
+  - **Bosque de Esporos**: as criaturas só se mexem quando você não está olhando (de dia ou com a lanterna).
+  - **Cemitério de Navios**: neblina e um navio fantasma que ronda e atira. 3 balas de canhão fazem ele sumir.
+- Regras novas nas ilhas antigas: a criatura das dunas acorda com os seus passos (pare ou suba na pedra), gêiseres nas vulcânicas, obsidiana para quebrar.
+- **Masmorras** (entrada de pedra nas ilhas grandes): 8 a 11 salas geradas, chave pequena e porta trancada, chave grande e porta do chefe, sala com blocos e placas, sala escura (lanterna), sala secreta atrás da parede rachada (bomba ou 3 golpes finais do combo), mapa no canto da tela.
+- Ferramentas (**F** usa, **Q** troca): lanterna, bombas, arco, gancho e pá. Cada masmorra guarda uma e pede ela para chegar na chave grande.
+- 8 chefes, cada um com uma relíquia que dá um poder:
+  - Engolidor (Templo de Areia): bomba nele quando está embaixo da areia.
+  - Zelador da Estação (Ilha Vermelha): puxe os 3 cabos com o gancho (ou segurando E) para abrir o núcleo.
+  - Coração de Brasa (Fornalha): só apanha quando esfria.
+  - Coroa de Coral (Palácio Afundado): quebre os 4 cristais; a sala enche de água.
+  - Mãe dos Esporos (Ninho de Esporos, tudo escuro): a luz da lanterna abre ela.
+  - Capitão Sem Rosto (Navio-Fantasma): só apanha quando aparece inteiro.
+  - **A Matriarca**: na trilha das ilhas grandes da Mata entra a **mata fechada em primeira pessoa**. Escuro debaixo das copas, só os olhos dela brilham. Ela some e aparece em outro lugar, ruge e dá o bote: golpeie quando ela chegar perto (cedo demais ela desvia). Na fase 2 tem finta e olhos falsos. A bússola no alto aponta a saída.
+  - **O Kraken**: na Fossa do Kraken (caveira na carta). Tentáculos agarram o casco (clique neles para cortar com a espada), sobem e batem (a sombra na água avisa) e o olho aparece na superfície: arpão ou canhão no olho.
+
+### Etapa 6: zerar
+- Com as 8 relíquias abre o **Olho do Mar**: um redemoinho no mar aberto (a bússola aponta para ele e ele aparece na carta).
+- Lá mora o Kraken ancião, em 3 fases: o redemoinho puxa o barco; na fase 2 quatro tentáculos guardam o olho; na fase 3 vem tempestade.
+- Vencer mostra a tela final com os números da expedição. O mar continua aberto depois.
+
+### Etapa 8: conquistas, teclas e som
+- 20 conquistas e recordes que ficam entre expedições (morrer continua recomeçando do zero).
+- Trocar teclas e botões do controle (Opções > Controles), com aviso de conflito e voltar ao padrão.
+- Som feito no código (nenhum arquivo): efeitos, ambiente do mar, vento, chuva, fogo; volumes em Opções > Som.
+- Dicas que aparecem na primeira vez de cada coisa e lista de controles atualizada.
+
+### Online com as etapas novas
+- Masmorra, mata fechada, mergulho e porto são de cada um: quem entra some do mar dos outros e aparece "J2 NA MASMORRA" (ou na mata, mergulhando, no porto) onde entrou.
+- Enquanto o anfitrião está numa dessas cenas, os inimigos lá fora ficam parados para os amigos (quem manda neles é o anfitrião). O barco continua com quem está no leme.
+- Desmaiar numa masmorra ou na mata no online acorda você do lado de fora com 2 corações.
+
+### Corrigido nos testes finais
+- Barco ancorado (você em terra) não deriva mais com a corrente nem embarca água na tempestade; furado, enche até 90% e espera você baldear, mas não afunda sozinho.
+- Clique na terra longe não bate mais nos recifes: o rumo desvia das pedras e, se a beira clicada tem recife, o barco chega por um ponto livre ali perto. Encostar devagar numa pedra só raspa (sem perder casco).
+- A ilha do começo não tem recife (lá se aprende a navegar).
+- Rabo do gato fica firme no vento forte (só balança).
+- O verme das dunas não acorda mais quando você desembarca ou volta da lava (salto de lugar não conta como correr).
+
+### Limitações conhecidas
+- Testei na nuvem, com o navegador sem placa de vídeo (por isso o FPS lá não serve de medida). No seu PC ainda não foi jogado.
+- As masmorras e a mata têm visual mais simples que o mar (desenho 2D sala por sala e primeira pessoa em estilo antigo).
+- O online das etapas novas foi testado só com o teste automático de dois jogadores (o da 0.1.8 mais a entrada do amigo na masmorra); masmorra e mata em grupo, entrando juntos, não existem: cada um entra sozinho.
+- Contrato de escolta não tem ataque de criaturas no caminho.
+
+### Como foi testado (na nuvem, Chromium sem placa de vídeo)
+- `tools/smoke2.js`: porto, estaleiro, mercado, taverna, contrato, carta, zarpar e salvar com melhorias.
+- `tools/smoke_mz.js`: as 4 ilhas novas, entrar na masmorra, salas, chefe, relíquia e sair.
+- `tools/smoke_selva.js`: trilha, mata fechada, lanterna, Matriarca aparecendo, golpe na hora certa, bote sem golpe machuca, relíquia e saída.
+- `tools/smoke_kraken.js`: Kraken acorda, tentáculo agarra e é cortado, tentáculo bate, arpão no olho, relíquia boiando, Olho do Mar abre, Kraken ancião nas 3 fases, tela final e o jogo continua.
+- `tools/smoke_contratos.js`: resgate (náufrago na praia, E, paga no porto), escolta (segue até o porto e paga; longe 25 s perde).
+- `tools/smoke_falhas.js`: os casos que falharam no teste completo (barco ancorado na tempestade, encalhado, lanterna, causa da morte, clique na terra longe, rabo do gato).
+- Resultado: `tools/gametest.js` (jogo inteiro) 86/86 em 960x540 e 86/86 em 480x270; testes das partes novas 71/71 (13 + 14 + 12 + 17 + 8 + 7); `tools/coop_test.js` 21/21 direto e 21/21 pelo servidor. Nenhum erro no console.
+
 
 ## Jogar com amigos (novo na 0.1.8)
 

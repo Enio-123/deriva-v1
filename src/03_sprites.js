@@ -148,9 +148,11 @@ const Sprites = {
     // densidade dos sprites = densidade da tela (2 em 960x540)
     this.K = SB.K = K || 1;
     this.size = 1024 * this.K;
-    this.h = 1280 * this.K;   // mais alto que largo: embaixo ficam as faixas dos náufragos dos amigos (online)
+    // altura folgada para montar; no fim corta no que foi usado (faixas dos amigos vão por último)
+    this.h = 2300 * this.K;
     this.defs = {}; this._x = 1; this._y = 1; this._row = 0;
-    const S = this.size, H = this.h;
+    const S = this.size;
+    let H = this.h;
     this.A = new Uint8Array(S * H * 4); this.N = new Uint8Array(S * H * 4); this.E = new Uint8Array(S * H * 4);
     const rng = makeRng(90210);
     // o náufrago primeiro: a faixa dele no atlas fica reservada para trocar de visual sem refazer o resto
@@ -161,7 +163,20 @@ const Sprites = {
     this.buildEnemies();
     this.buildPickups();
     this.buildLife();
+    this.buildExtra(rng);
     Character.reserveSlots(3);
+    // náufrago dos contratos de resgate: um visual fixo (barba, roupa gasta), só os quadros parados de frente
+    {
+      const st = Object.assign({ race: 0, raceMode: 0 }, CH.presets[0], { skin: 1, hairC: 0, beard: 1, hat: 0, vest: 0, shirtC: 6, pantsC: 1 });
+      const A = CH.ANIMS.idle4 || CH.ANIMS[CH.ANIM_ORDER[0]], an = CH.ANIMS.idle4 ? 'idle4' : CH.ANIM_ORDER[0];
+      for (let f = 0; f < A.n; f++) { const r = drawCharFrame(st, an, f, 0); const d = this.add('npc_naufrago', r.img, A.px / A.w, 1, false, 4); d.meta = r.meta; }
+    }
+    // corta a parte que sobrou (menos memória na placa de vídeo)
+    const used = Math.ceil((this._y + this._row + 2) / 8) * 8;
+    if (used < H) {
+      H = this.h = used;
+      this.A = this.A.slice(0, S * H * 4); this.N = this.N.slice(0, S * H * 4); this.E = this.E.slice(0, S * H * 4);
+    }
     return { size: S, h: H, a: this.A, n: this.N, e: this.E };
   },
 
@@ -494,7 +509,8 @@ const Sprites = {
   // ---------- inimigos ----------
   buildEnemies() {
     // Rastejador: visto de cima, carapaça segmentada, 6 patas (2 quadros)
-    const pal = [[0xb89a6a, 0x7d6544], [0x8a3c22, 0x4e1f12], [0x4f6b2c, 0x2b3c18], [0x2c2626, 0x161212]];
+    const pal = [[0xb89a6a, 0x7d6544], [0x8a3c22, 0x4e1f12], [0x4f6b2c, 0x2b3c18], [0x2c2626, 0x161212],
+      [0x6a8a86, 0x2e4644], [0xd88a6a, 0x7a3a2a], [0x8a6a9a, 0x3a2a48], [0xc8c4b4, 0x5a5650]];   // 4 afogado, 5 caranguejo, 6 esporado, 7 fantasma
     pal.forEach((pc, bi) => {
       for (let fr = 0; fr < 2; fr++) {
         const W = 20, H = 16, b = new SB(W, H);

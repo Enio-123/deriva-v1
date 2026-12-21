@@ -79,10 +79,28 @@ vec3 pick3(vec3 a, vec3 b, vec3 c, float v, vec2 wp){
 }
 vec2 nz(vec2 wp, float sc, int s){ return vec2(vnoise(wp/sc, s), vnoise(wp/sc + 17.3, s)) - 0.5; }
 
+// lajotas da Cidade Afundada (fileiras desencontradas de 4 x 3): devolve o rejunte (0 a 1) e o sorteio da pedra
+float paver(vec2 wp, out float r){
+  float row = floor(wp.y/3.0);
+  float off = mod(row, 2.0)*2.0;
+  float cx = floor((wp.x + off)/4.0);
+  vec2 f = vec2(fract((wp.x + off)/4.0)*4.0, fract(wp.y/3.0)*3.0);
+  float edge = min(min(f.x, 4.0 - f.x), min(f.y, 3.0 - f.y));
+  r = hash3(int(cx), int(row), uSeed+181);
+  return 1.0 - smoothstep(0.15, 0.4, edge);
+}
+const vec3 SAND[8] = vec3[8](vec3(0.86,0.76,0.56), vec3(0.66,0.44,0.32), vec3(0.5,0.46,0.33), vec3(0.24,0.22,0.21),
+                             vec3(0.5,0.5,0.46), vec3(0.9,0.84,0.74), vec3(0.32,0.3,0.36), vec3(0.4,0.39,0.37));
 vec3 seabed(vec2 wp, float depth, int biome, inout vec2 dn, inout float spec){
   float n1 = fbm(wp/28.0, uSeed+401, 3);
-  vec3 sand = biome==3 ? vec3(0.24,0.22,0.21) : (biome==1 ? vec3(0.66,0.44,0.32) : (biome==2 ? vec3(0.5,0.46,0.33) : vec3(0.86,0.76,0.56)));
-  vec3 c = sand*(0.82 + 0.32*n1);
+  vec3 c = SAND[clamp(biome, 0, 7)]*(0.82 + 0.32*n1);
+  // ruas da cidade que afundou
+  if(biome == 4){ float pr; float mo = paver(wp, pr); c = mix(vec3(0.46,0.46,0.42)*(0.8 + 0.3*pr), vec3(0.22,0.24,0.2), mo*0.8); }
+  // corais coloridos no raso do recife
+  if(biome == 5 && depth < 14.0){
+    float cr = fbm(wp/7.0, uSeed+409, 3);
+    if(cr > 0.6){ float k = smoothstep(0.6, 0.68, cr); vec3 cc = mix(vec3(0.85,0.42,0.38), vec3(0.6,0.35,0.75), vnoise(wp/12.0, uSeed+410)); c = mix(c, cc*(0.8 + 0.3*grain(wp, 411)), k); dn += nz(wp, 1.2, uSeed+412)*0.9*k; }
+  }
   vec2 rd = normalize(vec2(0.6, 0.8));
   float ph = dot(wp, rd)*0.75 + n1*7.0;
   dn += rd*cos(ph)*0.16;
@@ -229,6 +247,80 @@ void matVulcanica(vec2 wp, float h, float lava, inout vec3 alb, inout vec2 dn, i
   }
 }
 
+// Cidade Afundada: lajotas de pedra rachadas, algumas faltando, limo verde onde a maré passa
+void matCidade(vec2 wp, float h, inout vec3 alb, inout vec2 dn, inout float spec, inout float gloss, inout vec3 em, inout float hb){
+  float r; float mortar = paver(wp, r);
+  vec3 stone = pick3(vec3(0.72,0.69,0.62), vec3(0.62,0.6,0.54), vec3(0.5,0.48,0.44), r*0.8 + fbm(wp/30.0, uSeed+182, 2)*0.4, wp);
+  alb = mix(stone, vec3(0.3,0.3,0.27), mortar*0.8);
+  hb = (1.0 - mortar)*0.5 - (r > 0.85 ? 0.4 : 0.0);
+  dn += nz(wp, 2.0, uSeed+183)*0.3;
+  if(r < 0.08){ alb = vec3(0.5,0.45,0.36)*(0.9 + 0.2*grain(wp, 184)); hb = -0.3; }
+  float wet = 1.0 - smoothstep(0.5, 3.6, h);
+  float alg = smoothstep(0.45, 0.7, fbm(wp/9.0, uSeed+185, 3));
+  alb = mix(alb, vec3(0.2,0.34,0.22)*(0.85 + 0.3*grain(wp, 186)), wet*alg*0.85);
+  spec = mix(0.05, 0.3, wet); gloss = mix(0.2, 0.55, wet);
+  float f1; float e = worleyE(wp/9.0, uSeed+187, f1);
+  float broken = smoothstep(0.52, 0.68, fbm(wp/46.0, uSeed+188, 2));
+  alb *= 1.0 - (1.0 - smoothstep(0.01, 0.05, e))*0.4*broken;
+}
+// Recife das Ondas: areia clara de coral, pedacinhos de coral, rocha porosa e poças de maré
+void matRecife(vec2 wp, float h, inout vec3 alb, inout vec2 dn, inout float spec, inout float gloss, inout vec3 em, inout float hb){
+  float big = fbm(wp/40.0, uSeed+191, 3);
+  alb = pick3(vec3(0.95,0.88,0.78), vec3(0.88,0.8,0.7), vec3(0.8,0.7,0.62), big, wp);
+  alb *= 0.95 + 0.1*grain(wp, 192);
+  spec = 0.06; gloss = 0.2;
+  vec2 c3 = floor(wp/2.0); float ch = hash3(int(c3.x), int(c3.y), uSeed+193);
+  if(ch > 0.88){ vec2 f = fract(wp/2.0) - 0.5; if(length(f) < 0.3){ alb = ch > 0.95 ? vec3(0.9,0.5,0.45) : vec3(0.95,0.7,0.5); hb += 0.3; } }
+  float rk = fbm(wp/22.0, uSeed+194, 4);
+  if(rk > 0.62){
+    float m = smoothstep(0.62, 0.7, rk);
+    float pores = step(0.72, vnoise(wp/0.9, uSeed+195));
+    alb = mix(alb, mix(vec3(0.78,0.74,0.66), vec3(0.6,0.56,0.5), pores), m);
+    hb += m*(1.2 + 2.0*smoothstep(0.66, 0.8, rk)) - pores*0.3*m;
+    dn += nz(wp, 1.5, uSeed+196)*0.9*m;
+  }
+  float pool = fbm(wp/18.0, uSeed+197, 3);
+  if(pool < 0.3 && h < 3.0){ float k = smoothstep(0.3, 0.24, pool); alb = mix(alb, vec3(0.35,0.62,0.66), k*0.8); spec = mix(spec, 0.8, k); gloss = mix(gloss, 0.9, k); dn *= 1.0 - k*0.8; hb -= k*0.3; }
+}
+// Bosque de Esporos: musgo roxo e azulado, tapetes de fungo e pontinhos que brilham no escuro
+void matBosque(vec2 wp, float h, inout vec3 alb, inout vec2 dn, inout float spec, inout float gloss, inout vec3 em){
+  float big = fbm(wp/50.0, uSeed+201, 3);
+  alb = pick3(vec3(0.27,0.24,0.3), vec3(0.2,0.18,0.24), vec3(0.14,0.13,0.18), 1.0 - big, wp);
+  float mt = fbm(wp/12.0, uSeed+202, 3);
+  if(mt > 0.58){ float k = smoothstep(0.58, 0.66, mt); alb = mix(alb, mix(vec3(0.3,0.5,0.52), vec3(0.45,0.3,0.55), vnoise(wp/20.0, uSeed+203)), k*0.75); }
+  dn += nz(wp, 1.8, uSeed+204)*0.7;
+  spec = 0.03; gloss = 0.12;
+  vec2 c2 = floor(wp/2.0); float lh = hash3(int(c2.x), int(c2.y), uSeed+205);
+  float patchK = smoothstep(0.45, 0.62, fbm(wp/26.0, uSeed+209, 2));
+  if(lh > 1.0 - 0.05*patchK){ vec2 f = fract(wp/2.0) - 0.5; if(length(f) < 0.26){ vec3 gc = lh > 0.985 ? vec3(0.9,0.4,1.0) : vec3(0.3,1.0,0.85); alb = mix(alb, gc*0.6, 0.55); em += gc*(0.03 + 1.1*uNight); } }
+  float rk = fbm(wp/30.0, uSeed+206, 4);
+  if(rk > 0.68 && h > 4.0){ alb = mix(vec3(0.34,0.32,0.36), vec3(0.24,0.36,0.34), smoothstep(0.4, 0.7, vnoise(wp/5.0, uSeed+207))); dn += nz(wp, 3.0, uSeed+208)*1.0; spec = 0.06; }
+}
+// Cemitério de Navios: areia cinza escura, tábuas soltas com pregos, manchas de ferrugem
+void matCemiterio(vec2 wp, float h, inout vec3 alb, inout vec2 dn, inout float spec, inout float gloss, inout vec3 em, inout float hb){
+  float big = fbm(wp/45.0, uSeed+211, 3);
+  alb = pick3(vec3(0.46,0.45,0.43), vec3(0.38,0.37,0.36), vec3(0.3,0.29,0.29), big, wp);
+  alb *= 0.94 + 0.12*grain(wp, 212);
+  spec = 0.04; gloss = 0.15;
+  dn += nz(wp, 3.0, uSeed+213)*0.35;
+  vec2 c2 = floor(wp/10.0); int ex = int(c2.x), ey = int(c2.y);
+  if(hash3(ex, ey, uSeed+214) < 0.3){
+    vec2 ctr = (c2 + 0.25 + 0.5*vec2(hash3(ex, ey, uSeed+215), hash3(ex, ey, uSeed+216)))*10.0;
+    float an = hash3(ex, ey, uSeed+217)*3.1416;
+    vec2 ax = vec2(cos(an), sin(an)), d = wp - ctr;
+    float along = dot(d, ax), across = dot(d, vec2(-ax.y, ax.x));
+    float L = 2.5 + 3.0*hash3(ex, ey, uSeed+218);
+    if(abs(along) < L && abs(across) < 0.7){
+      float gw = 0.5 + 0.5*sin(across*8.0 + vnoise(vec2(along*0.6, 0.0), uSeed+219)*4.0);
+      alb = mix(vec3(0.3,0.25,0.2), vec3(0.48,0.42,0.34), gw*0.6 + 0.2);
+      if(hash3(ex, ey, uSeed+220) > 0.7 && abs(along) > L - 0.6) alb = vec3(0.45,0.22,0.12);
+      dn += vec2(-ax.y, ax.x)*across/0.7*0.9; hb += 0.5;
+    }
+  }
+  float rs = fbm(wp/14.0, uSeed+221, 3);
+  if(rs > 0.7) alb = mix(alb, vec3(0.42,0.24,0.14), smoothstep(0.7, 0.8, rs)*0.6);
+}
+
 // quanto uma planta deita: vento que balança + quem passa perto empurra para fora
 vec2 plantLean(vec2 ctr, float k){
   vec2 lean = uWindDir*(0.22 + 0.2*sin(uTime*2.1 + ctr.x*0.31 + ctr.y*0.23))*uWindK;
@@ -240,11 +332,17 @@ vec2 plantLean(vec2 ctr, float k){
   }
   return clamp(lean*k, vec2(-0.95), vec2(0.95));
 }
+// grama de cada tipo de ilha: densidade, cor da base e da ponta
+const float GDENS[8] = float[8](0.15, 0.12, 0.5, 0.04, 0.12, 0.03, 0.25, 0.06);
+const vec3 GBASE[8] = vec3[8](vec3(0.5,0.46,0.26), vec3(0.46,0.3,0.16), vec3(0.15,0.28,0.09), vec3(0.28,0.28,0.22),
+                              vec3(0.16,0.3,0.14), vec3(0.5,0.48,0.3), vec3(0.22,0.16,0.28), vec3(0.3,0.29,0.26));
+const vec3 GTOP[8] = vec3[8](vec3(0.8,0.72,0.44), vec3(0.74,0.52,0.3), vec3(0.44,0.6,0.21), vec3(0.46,0.45,0.38),
+                             vec3(0.38,0.58,0.3), vec3(0.82,0.78,0.52), vec3(0.5,0.36,0.62), vec3(0.52,0.5,0.44));
 // tufo de grama visto de cima: folhas em leque a partir do centro, que deitam com o vento e com quem passa
 bool grassTuft(vec2 wp, int biome, out vec3 gc, out float gh, out vec2 gn){
   vec2 cell = floor(wp/3.0);
   int cx = int(cell.x), cy = int(cell.y);
-  float dens = biome == 2 ? 0.5 : (biome == 0 ? 0.15 : (biome == 1 ? 0.12 : 0.04));
+  float dens = GDENS[clamp(biome, 0, 7)];
   if(hash3(cx, cy, uSeed+801) > dens) return false;
   vec2 ctr = (cell + 0.3 + 0.4*vec2(hash3(cx, cy, uSeed+802), hash3(cx, cy, uSeed+803)))*3.0;
   float R = 1.05 + 0.4*hash3(cx, cy, uSeed+804);
@@ -258,8 +356,7 @@ bool grassTuft(vec2 wp, int biome, out vec3 gc, out float gh, out vec2 gn){
   float a = fract(atan(du.y, du.x)/6.2831*nb + hash3(cx, cy, uSeed+806));
   float tip = r/R;
   if(abs(a - 0.5) > (0.5*(1.0 - tip) + 0.07)*0.5 && r > 0.3) return false;
-  vec3 base = biome == 2 ? vec3(0.15,0.28,0.09) : (biome == 0 ? vec3(0.5,0.46,0.26) : (biome == 1 ? vec3(0.46,0.3,0.16) : vec3(0.28,0.28,0.22)));
-  vec3 top = biome == 2 ? vec3(0.44,0.6,0.21) : (biome == 0 ? vec3(0.8,0.72,0.44) : (biome == 1 ? vec3(0.74,0.52,0.3) : vec3(0.46,0.45,0.38)));
+  vec3 base = GBASE[clamp(biome, 0, 7)], top = GTOP[clamp(biome, 0, 7)];
   gc = mix(base, top, tip)*(0.9 + 0.2*hash3(cx, cy, uSeed+807));
   gh = (1.0 - tip)*1.6 + 0.4;
   gn = du/max(r, 0.001)*0.8;
@@ -267,10 +364,10 @@ bool grassTuft(vec2 wp, int biome, out vec3 gc, out float gh, out vec2 gn){
 }
 // flores pequenas por tipo de ilha (mata: brancas, amarelas e roxas; dunas: amarelas; vermelha: laranja)
 bool flowerAt(vec2 wp, int biome, out vec3 fc){
-  if(biome == 3) return false;
+  if(biome == 3 || biome == 5 || biome == 7) return false;
   vec2 cell = floor(wp/4.0);
   int cx = int(cell.x), cy = int(cell.y);
-  float dens = biome == 2 ? 0.2 : 0.07;
+  float dens = biome == 2 ? 0.2 : (biome == 6 ? 0.12 : (biome == 4 ? 0.05 : 0.07));
   if(hash3(cx, cy, uSeed+811) > dens) return false;
   vec2 ctr = (cell + 0.3 + 0.4*vec2(hash3(cx, cy, uSeed+812), hash3(cx, cy, uSeed+813)))*4.0;
   vec2 d = wp - ctr - plantLean(ctr, 0.6);
@@ -280,11 +377,13 @@ bool flowerAt(vec2 wp, int biome, out vec3 fc){
   float pet = 0.82 + 0.38*cos(atan(d.y, d.x)*5.0 + pick*6.0);
   if(r > pet) return false;
   vec3 petal = biome == 2 ? (pick < 0.33 ? vec3(0.95,0.93,0.86) : (pick < 0.66 ? vec3(0.97,0.8,0.24) : vec3(0.64,0.42,0.86)))
-             : (biome == 0 ? vec3(0.98,0.85,0.32) : vec3(0.97,0.52,0.22));
+             : (biome == 0 ? vec3(0.98,0.85,0.32) : (biome == 6 ? vec3(0.72,0.5,0.95) : (biome == 4 ? vec3(0.95,0.95,0.9) : vec3(0.97,0.52,0.22))));
   fc = r < 0.36 ? vec3(0.93,0.66,0.16) : petal*(0.9 + 0.1*cos(r*9.0));
   return true;
 }
 // pedrinhas soltas no chão
+const vec3 PEB[8] = vec3[8](vec3(0.62,0.59,0.53), vec3(0.56,0.33,0.22), vec3(0.62,0.59,0.53), vec3(0.21,0.2,0.2),
+                            vec3(0.6,0.58,0.52), vec3(0.9,0.86,0.8), vec3(0.3,0.28,0.32), vec3(0.38,0.37,0.36));
 bool pebbleAt(vec2 wp, int biome, out vec3 pc, out vec2 pn, out float ph){
   vec2 cell = floor(wp/2.5);
   int cx = int(cell.x), cy = int(cell.y);
@@ -294,7 +393,7 @@ bool pebbleAt(vec2 wp, int biome, out vec3 pc, out vec2 pn, out float ph){
   vec2 d = (wp - ctr)/rad;
   float d2 = dot(d, d);
   if(d2 > 1.0) return false;
-  vec3 base = biome == 3 ? vec3(0.21,0.2,0.2) : (biome == 1 ? vec3(0.56,0.33,0.22) : vec3(0.62,0.59,0.53));
+  vec3 base = PEB[clamp(biome, 0, 7)];
   pc = base*(0.72 + 0.5*hash3(cx, cy, uSeed+826))*(1.0 - d2*0.25);
   pn = d*0.8; ph = 0.5*sqrt(1.0 - d2);
   return true;
@@ -336,6 +435,8 @@ void beachDetail(vec2 wp, float h, inout vec3 alb, inout vec2 dn, inout float hb
   }
 }
 
+const vec3 BEACH[8] = vec3[8](vec3(0.84,0.74,0.56), vec3(0.72,0.46,0.32), vec3(0.62,0.56,0.4), vec3(0.2,0.19,0.18),
+                              vec3(0.66,0.63,0.56), vec3(0.95,0.9,0.8), vec3(0.36,0.33,0.38), vec3(0.42,0.41,0.4));
 void main(){
   ivec2 c = ivec2(gl_FragCoord.xy);
   vec4 t = T(c);
@@ -354,7 +455,11 @@ void main(){
     if(biome == 0) matDunas(wp, h, alb, dn, spec, gloss, em, hb);
     else if(biome == 1) matVermelha(wp, h, alb, dn, spec, gloss, em);
     else if(biome == 2) matMata(wp, h, alb, dn, spec, gloss, em);
-    else matVulcanica(wp, h, lava, alb, dn, spec, gloss, em);
+    else if(biome == 3) matVulcanica(wp, h, lava, alb, dn, spec, gloss, em);
+    else if(biome == 4) matCidade(wp, h, alb, dn, spec, gloss, em, hb);
+    else if(biome == 5) matRecife(wp, h, alb, dn, spec, gloss, em, hb);
+    else if(biome == 6) matBosque(wp, h, alb, dn, spec, gloss, em);
+    else matCemiterio(wp, h, alb, dn, spec, gloss, em, hb);
     if(uDetail > 0 && h > 1.9 && lava < 0.01){
       // pedra (cinza, pouca cor) não ganha grama nem flor; pedrinhas aparecem em todo chão
       float sat = max(alb.r, max(alb.g, alb.b)) - min(alb.r, min(alb.g, alb.b));
@@ -364,7 +469,7 @@ void main(){
       else if(pebbleAt(wp, biome, dc, dg, dh)){ alb = dc; dn = dg; hb += dh; spec = 0.08; gloss = 0.3; }
     }
     if(h < 1.7 && lava < 0.01){
-      vec3 beach = biome == 3 ? vec3(0.2,0.19,0.18) : (biome == 1 ? vec3(0.72,0.46,0.32) : (biome == 2 ? vec3(0.62,0.56,0.4) : vec3(0.84,0.74,0.56)));
+      vec3 beach = BEACH[clamp(biome, 0, 7)];
       beach *= 0.94 + 0.12*grain(wp, 171);
       float k = 1.0 - smoothstep(0.6, 1.7, h + (bayer4(floor(wp*uPX + 0.001)) - 0.5)*0.5);
       alb = mix(alb, beach, k);

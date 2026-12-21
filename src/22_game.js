@@ -7,9 +7,12 @@ const WEATHER_STATES = [
   { name: 'nublado', cloud: 0.58, rain: 0, storm: 0, wind: 21 },
   { name: 'chuva', cloud: 0.86, rain: 0.7, storm: 0, wind: 25 },
   { name: 'tempestade', cloud: 1, rain: 1, storm: 1, wind: 38 },
+  { name: 'neblina', cloud: 0.5, rain: 0, storm: 0, wind: 8, fog: 0.42 },
+  { name: 'calmaria', cloud: 0.04, rain: 0, storm: 0, wind: 2.5 },
 ];
 const SIZE_NAMES = ['Ilha pequena', 'Ilha média', 'Ilha grande'];
 
+const GHOST_TINT = [0.75, 1.05, 1.25];
 const Game = {
   mode: 'boot', time: 0, tod: 0.27, elapsed: 0,
   player: null, boat: null,
@@ -21,7 +24,7 @@ const Game = {
   hurtFlash: 0, hitStop: 0, prompt: null, env: null, lit: [1, 1, 1],
   expeditionSpawns: 0, deathReason: '', godMode: false, nearIslands: [], lightning: 0, lightT: 0,
   islandT: 0, landT: 0, landCache: null, gullT: 8, ambT: 0, dropN: 0, vents: [],
-  hintsShown: {},
+  hintsShown: {}, scene: 'mar', promptPos: null,
 
   // ---------- expedição ----------
   newExpedition(seed, restore, opts) {
@@ -32,6 +35,8 @@ const Game = {
     this.player = makePlayer();
     this.boat = makeBoat();
     Naufrago.reset();
+    this.scene = 'mar';
+    Inv.reset(); Mar.reset(); Porto.reset(); Mundo2.reset();
     // raça sorteada a cada expedição (se o jogador escolheu assim no criador); ao continuar, fica a da expedição salva
     const rolled = restore || (opts && opts.noRoll) ? false : this.rollRace();
     applyRace(this.player);
@@ -50,11 +55,12 @@ const Game = {
     this.deathReason = ''; this.hurtFlash = 0; this.hitStop = 0; this.expeditionSpawns = 0;
     this.cam.x = this.boat.x; this.cam.y = this.boat.y;
     this.activeEnemies = []; this.nearIslands = []; this.islandT = 0; this.landCache = null; this.landT = 0;
-    HUD.toasts = []; HUD.popups = [];
+    HUD.toasts = []; HUD.popups = []; HUD.clearMenus();
     this.mode = 'play';
     this.hintsShown = {};
     Save.autoT = 0;
     if (restore) { this.applySave(restore); return; }
+    this.boatTier();
     this.showHint('mar');
     if (rolled) { const R = raceOf(Character.style); HUD.toast('Raça sorteada: ' + R.name, ['+ ' + R.good.join(' '), '- ' + R.bad.join(' ')]); }
     tocarSom('expedicao_inicio');
@@ -81,6 +87,8 @@ const Game = {
     if (g.hints) this.hintsShown = Object.assign({}, g.hints);
     for (const id of d.collected || []) World.collected.add(id);
     for (const id of d.visited || []) World.visited.add(id);
+    if (d.ext) { Inv.restore(d.ext.inv); Mar.restore(d.ext.mar); Porto.restore(d.ext.porto); Mundo2.restore(d.ext.m2); }
+    this.boatTier(true);
     this.updateWeather(0);
     if (p.aboard) this.seatPlayer();
     p.lastSafe = { x: p.x, y: p.y };
@@ -234,6 +242,14 @@ const Game = {
   },
 
   day() { return 1 + Math.floor(0.32 + this.elapsed / DAY_LENGTH); },
+  // tamanho do barco (barco novo no estaleiro): pontos do casco e casco máximo
+  boatTier(keepHull) {
+    const b = this.boat;
+    HULL_PTS = HULL_TIERS[Inv.lv('novos')];
+    const hm = Inv.hullMax();
+    b.hull = keepHull ? Math.min(b.hull, hm) : hm;
+    b.hullMax = hm;
+  },
 
   showHint(kind) {
     if (this.hintsShown[kind]) return;
@@ -247,6 +263,27 @@ const Game = {
     if (kind === 'terra') HUD.setHint(pad
       ? ['EM TERRA', L('attack') + ': ATACAR (3 GOLPES)', L('dodge') + ': ESQUIVAR', L('item') + ': LANTERNA']
       : ['EM TERRA', 'CLIQUE: ANDAR  ·  CLIQUE NO INIMIGO: ATACAR (SEGURE PARA O COMBO)', 'BOTÃO DIREITO: ATACAR PARADO  ·  ESPAÇO: ESQUIVAR', 'F: LANTERNA  ·  WASD TAMBÉM ANDA'], 12);
+    // etapas novas: cada coisa explicada na primeira vez que acontece
+    const H = {
+      agua: ['ÁGUA NO BARCO', 'SEGURE ' + L('bail') + ': BALDEAR (TIRA ÁGUA E APAGA FOGO)', 'SEGURE ' + L('repair') + ': CONSERTAR O CASCO (GASTA MADEIRA)', 'BARCO CHEIO DE ÁGUA AFUNDA'],
+      recife: ['RECIFE', 'PEDRAS ESCONDIDAS NA ÁGUA RASA E NA NEBLINA', 'BOIAS VERMELHAS E VERDES MARCAM RECIFE NO MAR ABERTO', 'SEGURE ' + L('repair') + ' COM O BARCO DEVAGAR: CONSERTAR'],
+      fogo: ['FOGO A BORDO', 'SEGURE ' + L('bail') + ' PARA APAGAR', 'A CHUVA AJUDA. O FOGO COME O CASCO'],
+      pesca: ['PESCA', 'ESPERE A BOIA AFUNDAR E APERTE ' + L('fish') + ' (OU CLIQUE)', 'PEIXE RARO DE NOITE E NO MAR FUNDO', 'VENDA NO MERCADO DO PORTO'],
+      porto: ['PORTO (LUGAR SEGURO)', 'ESTALEIRO: MELHORIAS DO BARCO  ·  MERCADO: VENDER E COMPRAR', 'TAVERNA: CONTRATOS  ·  PENSÃO: DORMIR  ·  CASA DO MERGULHO', 'PONTA DO PÍER: ZARPAR  ·  ' + L('map') + ': CARTA'],
+      carta: ['CARTA NÁUTICA', L('map') + ': ABRIR A CARTA, O PORÃO E A COLEÇÃO', 'CLIQUE NA CARTA: MARCAR UM PONTO NA BÚSSOLA'],
+      nadar: ['NADANDO', 'NADAR CANSA: VOLTE PARA A TERRA OU PARA O BARCO', L('dive') + ': MERGULHAR'],
+      mergulho: ['MERGULHO', 'WASD OU CLIQUE: NADAR  ·  ' + L('attack') + ' OU CLIQUE NO BICHO: FACA', 'O AR ACABA: SUBA ANTES (' + L('dive') + ' SOBE)', 'MAIS FUNDO, MAIS ESCURO E MAIS PERIGOSO'],
+      masmorra: ['MASMORRA', 'CHAVES ABREM PORTAS  ·  ALAVANCAS E PLACAS ABREM PASSAGENS', L('switch') + ': TROCAR DE FERRAMENTA  ·  ' + L('item') + ': USAR', 'NO FIM: O CHEFE E A RELÍQUIA'],
+      ferramenta: ['FERRAMENTAS', L('switch') + ': TROCAR  ·  ' + L('item') + ': USAR A QUE ESTÁ NA MÃO', 'LANTERNA, BOMBAS, ARCO, GANCHO E PÁ'],
+      canhao: ['CANHÕES', 'NO BARCO: ' + L('attack') + ' ATIRA PARA O LADO DO CURSOR', 'BALAS NO MERCADO DO PORTO'],
+      onda: ['ONDA COLOSSAL', 'NO BARCO: APONTE A PROA OU A POPA PARA A ONDA (DE LADO, ELA ARREBENTA O CASCO)', 'A PÉ: SUBA NO ALTO OU VOLTE PARA O BARCO'],
+      verme: ['A AREIA TREME', 'ANDAR E CORRER NAS DUNAS ACORDA A CRIATURA', 'PARE OU SUBA NA PEDRA: A BARRA DE PASSOS ABAIXA'],
+      selva: ['MATA FECHADA', 'W / S: ANDAR  ·  A / D: VIRAR  ·  SEGURAR O CLIQUE: ANDAR PARA ONDE APONTA', L('attack') + ' OU CLIQUE: GOLPE  ·  ' + L('dodge') + ': PULAR PARA TRÁS  ·  ' + L('item') + ': LANTERNA', 'O TRIÂNGULO NA BÚSSOLA APONTA A SAÍDA'],
+      matriarca: ['A MATRIARCA', 'NO ESCURO SÓ OS OLHOS BRILHAM. A LANTERNA MOSTRA O CORPO', 'OLHOS ACESOS E RUGIDO: ELA VAI DAR O BOTE', 'GOLPEIE QUANDO ELA CHEGAR PERTO (CEDO DEMAIS, ELA DESVIA)'],
+      kraken: ['KRAKEN', 'TENTÁCULO NO CASCO: CLIQUE NELE PARA CORTAR COM A ESPADA', 'SOMBRA NA ÁGUA: SAIA DE BAIXO, ELE VAI BATER', 'O OLHO SOBE NA ÁGUA: ARPÃO OU CANHÃO NELE'],
+      olho: ['O OLHO DO MAR', 'AS 8 RELÍQUIAS ABRIRAM UM REDEMOINHO NO MAR ABERTO', 'ABRA A CARTA (' + L('map') + '): O CÍRCULO AZUL MARCA O LUGAR', 'LÁ MORA O KRAKEN ANCIÃO. VENCER = ZERAR (O MAR CONTINUA)'],
+    };
+    if (H[kind]) HUD.setHint(H[kind], 12);
   },
 
   shake(a, t) { const k = Settings.data.tremor / 100; if (k <= 0) return; this.shakeA = Math.max(this.shakeA, a * k); this.shakeT = this.shakeDur = Math.max(t, 0.05); },
@@ -261,7 +298,7 @@ const Game = {
 
   dustColor(x, y) {
     const t = terrainAt(x, y);
-    const c = [[0.86, 0.74, 0.52], [0.62, 0.34, 0.2], [0.36, 0.31, 0.2], [0.27, 0.25, 0.24]][t.island ? t.island.biome : 0];
+    const c = [[0.86, 0.74, 0.52], [0.62, 0.34, 0.2], [0.36, 0.31, 0.2], [0.27, 0.25, 0.24], [0.6, 0.58, 0.52], [0.92, 0.86, 0.76], [0.3, 0.27, 0.34], [0.42, 0.41, 0.4]][t.island ? t.island.biome : 0];
     return [c[0], c[1], c[2], 0.8];
   },
 
@@ -294,7 +331,7 @@ const Game = {
   },
   onDeath(cause) {
     Save.clear();
-    const R = { fome: 'OS MANTIMENTOS ACABARAM', lava: 'A LAVA VENCEU', combate: 'VOCÊ CAIU EM COMBATE', agua: 'A ÁGUA APAGOU A BRASA' };
+    const R = { fome: 'OS MANTIMENTOS ACABARAM', lava: 'A LAVA VENCEU', combate: 'VOCÊ CAIU EM COMBATE', agua: 'A ÁGUA APAGOU A BRASA', afogado: 'O MAR LEVOU VOCÊ', pressao: 'FUNDO DEMAIS PARA A ROUPA', fundo: 'O FUNDO DO MAR VENCEU', chefe: 'O CHEFE VENCEU', onda: 'A ONDA COLOSSAL LEVOU VOCÊ', verme: 'O VERME DAS DUNAS PEGOU VOCÊ', geiser: 'O GÊISER QUEIMOU VOCÊ', masmorra: 'A MASMORRA VENCEU', selva: 'A MATA FECHADA VENCEU', kraken: 'O KRAKEN VENCEU' };
     if (!this.deathReason) this.deathReason = R[cause] || R.combate;
   },
   onShipwreck() {
@@ -313,20 +350,30 @@ const Game = {
   update(dt) {
     HUD.update(dt);
     Net.update(dt);
+    Cena.update(dt);
     if (this.mode === 'title' || this.mode === 'boot') { this.updateTitle(dt); HUD.updateMenu(dt); return; }
     if (this.mode === 'join') { this.updateTitle(dt); return; }   // tela do código: as letras vêm do teclado
     if (this.mode === 'pause') {
       HUD.updateMenu(dt);
       if (this.mode === 'pause' && !HUD.menu) this.mode = 'play';
       // online o mundo não para: os amigos continuam jogando (o seu náufrago fica parado)
-      if (this.mode === 'pause' && Net.role) Input.muted(() => this.simulate(dt));
+      if (this.mode === 'pause' && Net.role) Input.muted(() => this.step(dt));
       return;
     }
     if (this.mode === 'dead') { this.time += dt; this.updateAmbient(dt, true); Particles.update(dt); HUD.updateMenu(dt); return; }
 
     if (this.mode === 'photo') { this.updatePhoto(dt); return; }
+    // troca de cena (pixels dissolvendo): o mundo espera meio segundo
+    if (Cena.busy()) { if (Net.role) Input.muted(() => this.step(dt)); return; }
+    // painel aberto no meio do jogo (loja, garrafa, carta): sozinho o mundo para; online ele segue
+    if (HUD.menu) { HUD.updateMenu(dt); if (Net.role && HUD.menu) Input.muted(() => this.step(dt)); return; }
     if (Input.wasPressed('pause')) { Input.consume('back'); this.openPause(); return; }
-    this.simulate(dt);
+    this.step(dt);
+  },
+  // cada cena tem a sua lógica (mar e masmorra usam a do mundo)
+  step(dt) {
+    const m = Cena.mod(this.scene);
+    if (m && m.update) { if (this.hurtFlash > 0) this.hurtFlash = Math.max(0, this.hurtFlash - dt * 2.5); m.update(dt); } else this.simulate(dt);
   },
   simulate(dt) {
     // morte em câmera lenta: o mundo desacelera enquanto o náufrago cai (o tempo da queda segue normal)
@@ -335,6 +382,9 @@ const Game = {
     this.time += dt; this.elapsed += dt;
     this.tod = (0.32 + this.elapsed / DAY_LENGTH) % 1;
     this.updateWeather(dt);
+    // recordes e conquistas de tempo (a cada 5 s)
+    this.recT = (this.recT || 0) - dt;
+    if (this.recT <= 0) { this.recT = 5; Registro.best('dias', this.day()); if (this.elapsed >= 3600) Registro.unlock('deriva'); if (Net.role && Net.count() >= 4) Registro.unlock('tripulacao'); }
     if (!this.player.dead && Net.role !== 'guest') Save.tick(this, dt);
     if (this.hurtFlash > 0) this.hurtFlash = Math.max(0, this.hurtFlash - dt * 2.5);
     if (this.hitStop > 0) { this.hitStop -= dt; Input.carry(); this.updateCamera(dt); Particles.update(dt * 0.25); return; }
@@ -354,17 +404,31 @@ const Game = {
       if (Input.isDown('dodge') && p.rowT <= 0) { p.rowT = 0.6; tocarSom('remo'); }
     } else p.rowT = 0;
     if (p.aboard && !p.dead) this.seatPlayer();
+    Mar.update(dt, this);
+    Mundo2.update(dt, this);
+    if (this.scene !== 'mar' && this.scene !== 'masmorra') return;   // o mar mandou para outra cena (mergulho, porto)
+    if (Input.wasPressed('map') && !p.dead) { Input.consume('map'); Carta.open(); }
+    if (Input.wasPressed('switch') && !p.dead && !p.aboard) { Input.consume('switch'); Inv.cycleTool(); }
     Naufrago.update(p, b, dt);
     if (coop) Net.stepPlayers(dt, b);
     if (p.dead && p.deadT > 1.6 && this.mode === 'play') this.openDeath();
 
     // amigo caído por perto: segurar E levanta
-    this.prompt = null; this.promptK = 0;
+    this.prompt = null; this.promptK = 0; this.promptPos = null;
     if (coop && !p.dead && Net.stepRevive(dt, p)) { this.prompt = 'SEGURE: LEVANTAR AMIGO'; this.promptK = Net.reviveT / 1.6; }
+    if (!this.prompt && !p.dead && !p.downed) Mundo2.prompts(this, p, b);
     // embarcar / desembarcar
     if (!p.dead && !p.downed && !this.prompt) {
       this.landT -= dt;
-      if (p.aboard) {
+      const port = p.aboard && !b.sunk && Math.abs(b.v) < 40 ? Porto.pierNear(b) : null;
+      const trader = p.aboard && !port ? Mar.nearTrader(p, b) : null;
+      if (port) {
+        this.prompt = 'ATRACAR NO PORTO';
+        if (Input.wasPressed('interact')) { Input.consume('interact'); Porto.enter(port); }
+      } else if (trader) {
+        this.prompt = 'NEGOCIAR COM O MERCANTE';
+        if (Input.wasPressed('interact')) { Input.consume('interact'); HUD.openMenu(Porto.tradeMenu(trader)); }
+      } else if (p.aboard) {
         // clique na terra longe: o barco chegou na beira e desembarca sozinho (se a terra estiver perto)
         if (b.landAt && (b.landAtT -= dt) <= 0) b.landAt = null;
         if (this.landT <= 0) { this.landT = 0.15; this.landCache = Math.abs(b.v) < 34 ? World.findLand(b.x, b.y, b.landAt ? 60 : 42) : null; }
@@ -380,6 +444,7 @@ const Game = {
             if (auth) { b.course = null; b.landAt = null; b.furl = false; b.sail = 0; b.v = 0; b.vl = 0; b.turn = 0; }
             this.landCache = null; tocarSom('desembarcar');
             this.showHint('terra');
+            Registro.unlock('terra');
           }
         }
       } else if (!b.sunk && Math.hypot(p.x - b.x, p.y - b.y) < 40) {
@@ -496,16 +561,23 @@ const Game = {
     const W = this.weather;
     this.wTimer -= dt;
     if (this.wTimer <= 0 && Net.role !== 'guest') {
-      const r = Math.random();
-      let n = this.wState + (r < 0.45 ? 1 : r < 0.8 ? -1 : 0);
-      n = clamp(n, 0, 3);
-      if (n === 3 && Math.random() < 0.4) n = 2;
+      let n;
+      if (this.wState >= 4) n = Math.random() < 0.6 ? 0 : 1;   // neblina e calmaria passam
+      else {
+        const r = Math.random();
+        n = this.wState + (r < 0.45 ? 1 : r < 0.8 ? -1 : 0);
+        n = clamp(n, 0, 3);
+        if (n === 3 && Math.random() < 0.4) n = 2;
+        // tempo bom às vezes vira neblina fechada (recife escondido) ou calmaria (sem vento: só remando)
+        if (this.wState <= 1 && n <= 1 && Math.random() < 0.3) n = Math.random() < 0.6 ? 4 : 5;
+      }
       this.wState = n;
-      this.wTimer = (n === 3 ? 60 : 90) + Math.random() * 90;
+      this.wTimer = (n === 3 ? 60 : n >= 4 ? 60 : 90) + Math.random() * 90;
     }
     const T = WEATHER_STATES[this.wState];
     const k = dt > 0 ? 1 - Math.exp(-dt / 16) : 1;
     W.cloud = lerp(W.cloud, T.cloud, k); W.rain = lerp(W.rain, T.rain, k); W.storm = lerp(W.storm, T.storm, k);
+    W.fogW = lerp(W.fogW || 0, (T.fog || 0) + Mundo2.fogExtra(this), k);
     const tod = this.tod;
     // chão encharca aos poucos com a chuva e seca devagar depois
     W.wet = clamp((W.wet || 0) + (W.rain > 0.2 ? W.rain * dt / 35 : -dt / 100), 0, 1);
@@ -514,8 +586,8 @@ const Game = {
     const manha = Gfx.on('manha');
     const morning = tod > 0.19 && tod < 0.38 ? Math.sin((tod - 0.19) / 0.19 * Math.PI) : 0;
     const dayFog = manha ? 0.35 + 1.4 * hash3(this.day(), 7, (WORLD_SEED | 0) + 91) : 1;
-    W.fog = clamp(morning * (manha ? 0.075 : 0.11) * dayFog * (manha ? 1 + W.wet * 0.6 : 1) + W.rain * 0.1 + W.storm * 0.18, 0, 0.7);
-    W.fogLow = manha ? morning * dayFog * 0.8 + W.wet * 0.25 : 0;
+    W.fog = clamp(morning * (manha ? 0.075 : 0.11) * dayFog * (manha ? 1 + W.wet * 0.6 : 1) + W.rain * 0.1 + W.storm * 0.18 + W.fogW, 0, 0.7);
+    W.fogLow = (manha ? morning * dayFog * 0.8 + W.wet * 0.25 : 0) + W.fogW * 1.4;
     // nuvens baixas: algumas no mar aberto, muitas na tempestade, menos sobre as ilhas
     const overLand = heightAt(this.cam.x, this.cam.y) > 0 ? 0.55 : 1;
     const lcT = (W.cloud * 0.3 + W.storm * 0.35) * overLand;
@@ -756,16 +828,22 @@ const Game = {
       ['Atacar', 'Clique no inimigo (segure: combo) ou J', 'RT'],
       ['Atacar parado', 'Botão direito ou Shift + clique', '-'],
       ['Esquivar / remar', 'Espaço', 'B'],
-      ['Lanterna', 'F ou K', 'LT'],
       ['Navegar até um ponto', 'Clique na água', '-'],
       ['Embarcar / desembarcar', 'E', 'A'],
-      ['Vela (no barco)', 'W / S', 'Analógico'],
-      ['Leme (no barco)', 'A / D', 'Analógico'],
+      ['Vela e leme (no barco)', 'W / S vela, A / D leme', 'Analógico'],
+      ['Lanterna e ferramenta na mão', 'F ou K (lanterna, bomba, arco, gancho, pá)', 'LT'],
+      ['Trocar de ferramenta', 'Q', 'X'],
+      ['Carta, porão e coleção', 'Tab ou M', 'View'],
+      ['Pescar (no barco parado)', 'G', 'Y'],
+      ['Baldear / consertar o casco', 'Segure B / segure R', 'LB / RB'],
+      ['Mergulhar / subir', 'C', 'L3'],
+      ['Arpão e canhões', 'J ou botão direito (mira no cursor)', 'RT'],
+      ['Mata fechada', 'W / S anda, A / D vira, clique golpeia', 'Analógicos, RT'],
       ['Pausa', 'Esc', 'Menu'],
       ['Modo foto', 'Na pausa (Q/E filtro, Enter foto)', 'LB/RB, A'],
     ];
     return {
-      title: 'CONTROLES', top: 56, width: 440, dim: 0.5,
+      title: 'CONTROLES', top: 42, lh: 12, width: 440, dim: 0.5,
       items: rows.map(r => ({ label: r[0], value: () => r[1] + '  ·  ' + r[2], info: true }))
         .concat([{ label: 'Voltar', action: () => HUD.closeMenu() }]),
       index: rows.length,
@@ -873,6 +951,8 @@ const Game = {
     this.renderCam.x = cx; this.renderCam.y = cy;
     const deep = Gfx.on('noite');
     const env = this.env = Renderer.computeEnv(this.tod, this.weather, { moon: deep ? this.moonLight() : 1, deep });
+    // relíquia Olho da Matriarca: enxerga no escuro (a noite fica mais clara)
+    if (env.night > 0 && Inv.d && Inv.hasRelic('matriarca')) { env.amb = env.amb.map(v => v + 0.05 * env.night); env.moonCol = env.moonCol.map(v => v * 2); }
     // luz aproximada para partículas "acesas" (poeira, respingo, chuva)
     const sunUp = Math.max(env.sunL[2], 0);
     this.lit = [0, 1, 2].map(i => env.sunCol[i] * sunUp * 0.85 + env.sky[i] * 0.9 + env.amb[i] + env.moonCol[i] * 0.5 + this.weather.flash * 0.8);
@@ -892,7 +972,7 @@ const Game = {
       const I = st.isl;
       if (I.cx + I.r * 1.5 < x0 || I.cx - I.r * 1.5 > x1 || I.cy + I.r * 1.5 < y0 || I.cy - I.r * 1.5 > y1) continue;
       for (const pr of st.props) {
-        if (!inView(pr.x, pr.y)) continue;
+        if (pr.gone || !inView(pr.x, pr.y)) continue;
         const def = pr.def;
         if (def.canopy) {
           ground.push({ k: pr.y, def: Sprites.get('trunk', def.trunk), x: pr.x, y: pr.y, z: pr.z });
@@ -903,7 +983,8 @@ const Game = {
           // planta que reage: deita para o lado empurrado e gira um pouco
           ground.push({ k: pr.y - (def.r || 0) * 0.5, def: Sprites.get(pr.kind, pr.v), x: pr.x + pr.lx * 1.6, y: pr.y + pr.ly * 1.2, z: pr.z, rot: pr.rot + pr.lx * 0.22 - pr.ly * 0.12, flip: pr.flip });
         } else {
-          ground.push({ k: pr.y - (def.r || 0) * 0.5, def: Sprites.get(pr.kind, pr.v), x: pr.x, y: pr.y, z: pr.z, rot: pr.rot, flip: pr.flip });
+          // o píer fica rente à água: vai antes de tudo (barco e gente passam por cima)
+          ground.push({ k: pr.under ? -1e9 : pr.y - (def.r || 0) * 0.5, def: Sprites.get(pr.kind, pr.v), x: pr.x, y: pr.y, z: pr.z, rot: pr.rot, flip: pr.flip });
         }
         if (def.light) {
           const L = def.light;
@@ -931,13 +1012,13 @@ const Game = {
       const tell = e.state === 'tell';
       const jx = tell ? (Math.random() - 0.5) * 2.5 : 0;
       if (e.kind === 'crawler') {
-        const moving = e.state === 'chase' || e.state === 'lunge' || e.state === 'wander';
+        const moving = !e.frozen && (e.state === 'chase' || e.state === 'lunge' || e.state === 'wander');
         const fr = moving ? Math.floor(e.anim * (e.state === 'lunge' ? 20 : 9)) % 2 : 0;
         // no aviso ele empina e pisca em branco, para dar tempo de esquivar
         const tp = tell ? clamp(1 - e.t / (e.tellDur || 0.65), 0, 1) : 0;
         const rear = tell ? 1 + tp * 2 : 0;
         const blinkW = tell ? (Settings.data.semClaroes ? 0.3 : Math.floor(e.t * 14) % 2 === 0 ? 0.55 : 0) : 0;
-        ground.push({ k: e.y, def: Sprites.get('crawler' + e.biome, fr), x: e.x + jx, y: e.y - rear, z: e.z + rear, rot: e.ang, flash: e.flash > 0 ? 1 : blinkW, alpha: fade, emissive: tell ? 5 : 1, tint: e === Click.hover ? HOVER_TINT : null });
+        ground.push({ k: e.y, def: Sprites.get('crawler' + e.biome, fr), x: e.x + jx, y: e.y - rear, z: e.z + rear, rot: e.ang, flash: e.flash > 0 ? 1 : blinkW, alpha: fade * (e.ghostA == null ? 1 : 0.15 + 0.7 * e.ghostA), emissive: tell ? 5 : 1, tint: e === Click.hover ? HOVER_TINT : (e.ghostA != null ? GHOST_TINT : null) });
       } else {
         const bob = Math.sin(e.anim * 3 + e.bob) * 1.5;
         const fr = Math.floor(e.anim * 8) % 3;
@@ -948,10 +1029,17 @@ const Game = {
       }
     }
 
-    // barco, náufrago e vela
-    const bob = Math.sin(t * 1.4) * 0.025 * this.waveAmp;
+    // mar: recifes, boias, garrafas, mercantes, boia de pesca; masmorras, chefes e o resto das etapas novas
+    Mar.emit(this, ground, top, casters, lights, inView);
+    Mundo2.emit(this, ground, top, casters, lights, inView);
+
+    // barco, náufrago e vela (o barco novo do estaleiro é maior)
+    const bob = Math.sin(t * 1.4) * 0.025 * this.waveAmp + (b.roll || 0) * 0.15;
+    const tier = Inv.lv('novos'), hx = Math.cos(b.ang), hy = Math.sin(b.ang);
     if (!b.sunk && inView(b.x, b.y)) {
-      const bs = { k: b.y - 30, def: Sprites.get('boat'), x: b.x, y: b.y, z: 0, rot: b.ang + bob };
+      const bs = { k: b.y - 30, def: Sprites.get(['boat', 'saveiro', 'escuna'][tier]), x: b.x, y: b.y, z: 0, rot: b.ang + bob };
+      // figura de proa na ponta
+      if (Inv.d.figura > 0) { const bw = [23, 27, 37][tier]; ground.push({ k: b.y - 29, def: Sprites.get('figura', Inv.d.figura - 1), x: b.x + hx * bw, y: b.y + hy * bw, z: 1.5, rot: b.ang }); }
       if (Settings.data.realce && this.prompt === 'EMBARCAR' && this.mode === 'play') this.outline(ground, bs, t);
       ground.push(bs);
       const nightLamp = night > 0.25 || this.weather.storm > 0.6;
@@ -965,11 +1053,20 @@ const Game = {
       if (p.dead && p.aboard) for (let i = n0; i < ground.length; i++) ground[i].alpha = Math.max(0, 1 - p.deadT / 1.2);
       for (let i = n0; i < ground.length; i++) { const q = ground[i]; if (q.def && q.def.name === 'lantern' && q.emissive) { this.lanternPos = { x: q.x, y: q.y + 3.6, z: q.z + 4 }; break; } }
     }
-    if (Net.role) for (const pl of Net.players.values()) if (pl.placed && inView(pl.x, pl.y)) Naufrago.emit(pl, b, ground, lights, casters, t);
+    if (Net.role) for (const pl of Net.players.values()) if (pl.placed && !pl.away && inView(pl.x, pl.y)) Naufrago.emit(pl, b, ground, lights, casters, t);
     if (!b.sunk && inView(b.x, b.y) && b.sail > 0.06) {
-      const hx = Math.cos(b.ang), hy = Math.sin(b.ang);
       const side = b.boom >= 0 ? 1 : -1;
-      ground.push({ k: b.y - 28, def: Sprites.get('sail', b.sail > 0.55 ? 1 : 0), x: b.x + hx * 0.5, y: b.y + hy * 0.5, z: 0, rot: b.ang + bob + Math.PI / 2 + b.boom, flip: side > 0 });   // a barriga da vela fica para o lado de sotavento
+      // vela colorida (estaleiro) e inclinada para o lado quando o barco aderna
+      const vc = Inv.d.vela ? VELA_CORES[Inv.d.vela][1] : null, tint = vc ? [vc[0] / 0.945, vc[1] / 0.918, vc[2] / 0.859] : null;
+      const lean = (b.roll || 0) * 30;
+      for (const m of [[0.5], [0], [10, -12]][tier]) {
+        ground.push({ k: b.y - 28, def: Sprites.get('sail', b.sail > 0.55 ? 1 : 0), x: b.x + hx * m - hy * lean, y: b.y + hy * m + hx * lean, z: 0, rot: b.ang + bob + Math.PI / 2 + b.boom, flip: side > 0, tint });   // a barriga da vela fica para o lado de sotavento
+      }
+    }
+    // bandeira no alto do mastro, para onde o vento sopra
+    if (!b.sunk && inView(b.x, b.y) && Inv.d.bandeira > 0) {
+      const m = [0.5, 0, 10][tier];
+      ground.push({ k: b.y - 27, def: Sprites.get('bandeira', Inv.d.bandeira - 1), x: b.x + hx * m, y: b.y + hy * m, z: 30, rot: Math.atan2(this.wind.y, this.wind.x) + Math.sin(t * 9) * 0.08 });
     }
     for (const g of this.gulls) {
       if (!inView(g.x, g.y)) continue;

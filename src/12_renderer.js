@@ -215,6 +215,7 @@ const Renderer = {
     gl.viewport(0, 0, PW, PH);
     let p = this.pTerrain; gl.useProgram(p.p);
     gl.uniform1i(p.u.uSeed, seed); gl.uniform2f(p.u.uOrigin, ox, oy); gl.uniform1f(p.u.uRH, PH); gl.uniform1f(p.u.uPX, PX);
+    if (p.u.uTide) gl.uniform1f(p.u.uTide, TIDE_H);
     GLU.fullscreen();
 
     // 2. ondulações da água: um passo de simulação por passo da lógica (até 3 por quadro)

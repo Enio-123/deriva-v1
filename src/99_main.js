@@ -25,12 +25,15 @@
       msg.textContent = 'A placa de vídeo reiniciou. Recarregue a página (F5) para voltar a jogar.';
     });
     Input.init(canvas);
+    Remap.load();
     const atlas = Sprites.build(PX);
     Renderer.init(canvas, atlas);
     HUD.init(document.getElementById('hud'));
     HUD.place();
-    window.addEventListener('resize', () => { Renderer.resize(); HUD.place(); });
-    document.addEventListener('fullscreenchange', () => { Renderer.resize(); HUD.place(); });
+    Cena.init(); Cena.place();
+    Registro.load(); Inv.reset(); Mundo2.reset();
+    window.addEventListener('resize', () => { Renderer.resize(); HUD.place(); Cena.place(); });
+    document.addEventListener('fullscreenchange', () => { Renderer.resize(); HUD.place(); Cena.place(); });
     Dyn.reset();
     Game.setupTitle();
     // primeira vez: calibrar o brilho antes do menu
@@ -39,6 +42,9 @@
     msg.hidden = true;
 
     const render = (steps) => {
+      // cenas desenhadas em 2D (porto, fundo do mar, selva): o WebGL não desenha nada por baixo
+      Cena.draw();
+      if (Cena.is2D()) { if (steps > 0) Game.splats.length = 0; HUD.draw(); return; }
       const F = Game.buildFrame();
       // a água (ondulações) avança junto com a lógica, não com a taxa de quadros da tela
       F.simSteps = Game.mode === 'pause' ? 0 : steps;
@@ -54,6 +60,7 @@
       let dt = (now - last) / 1000; last = now;
       Dyn.frame(dt, Game.mode === 'play');
       if (dt > 0.25) dt = 0.25;
+      try { Som.update(dt); } catch (e) { }
       acc += dt;
       let n = 0;
       try {
@@ -73,6 +80,7 @@
     // ganchos para testes automáticos (não mudam o jogo normal)
     window.__deriva = {
       Game, World, Renderer, Input, HUD, Particles, Save, Settings, Gfx, Dyn, Vida, Plantas, FrameLimit, Net, Signal, Character,
+      Inv, Registro, Mar, Porto, Cena, Som, Mundo2, Carta, Masmorra, Ilhas, Ferramentas, Selva, Kraken, Olho,
       stopLoop() { running = false; },
       step(n) { for (let i = 0; i < (n || 1); i++) { Input.poll(); Game.update(STEP); } },
       render(n) { render(n == null ? 1 : n); },

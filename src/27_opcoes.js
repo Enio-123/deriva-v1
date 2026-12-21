@@ -94,20 +94,27 @@ Object.assign(Game, {
       () => [
         toggle('Vibração do controle', 'vibrar', 'O controle Xbox vibra no golpe, no dano, no trovão e na batida do barco.'),
         slider('Câmera que antecipa', 'camera', 'Quanto a câmera olha para onde você anda, mira ou navega.'),
+        { label: 'Trocar teclas e botões', action: () => HUD.openMenu(Remap.menu()), desc: 'Escolha a tecla ou o botão do controle de cada ação. Fica salvo.' },
         { label: 'Ver todos os controles', action: () => HUD.openMenu(G.controlsMenu()), desc: 'Teclado, mouse e controle Xbox.' },
+      ],
+      () => [
+        slider('Volume geral', 'volGeral', 'Tudo junto.', { unit: '%' }),
+        slider('Efeitos', 'volEfeitos', 'Espada, ondas batendo, passos, baú, canhão, criaturas.', { unit: '%' }),
+        slider('Ambiente', 'volAmbiente', 'Mar, vento, chuva, fogo, fundo do mar e cavernas.', { unit: '%' }),
+        slider('Música', 'volMusica', 'Toques curtos: achado, chefe, conquista e fim da expedição.', { unit: '%' }),
       ],
     ];
     const m = {
       title: 'OPÇÕES', titleAt: [28, 16], box: [16, 10, 270, 252, 0.8],
       top: 54, lh: 11, width: 262, cx: 151, dim: 0, descAt: [28, 232, 250],
-      tabNames: ['IMAGEM', 'GRÁFICOS', 'ACESSIBILIDADE', 'CONTROLES'], tab: 0, index: 0,
-      setTab(t) { this.tab = (t + 4) % 4; this.items = this.build(); this.index = Math.min(this.index, this.items.length - 1); },
+      tabNames: ['IMAGEM', 'GRÁFICOS', 'ACESSO', 'CONTROLES', 'SOM'], tab: 0, index: 0,
+      setTab(t) { const n = this.tabNames.length; this.tab = (t + n) % n; this.items = this.build(); this.index = Math.min(this.index, this.items.length - 1); },
       build() {
         return [{
           tabs: true, label: '', value: () => '', repeat: false,
           change: d => m.setTab(m.tab + d),
           clickAt: vx => { const i = HUD.tabAt(m, vx); if (i >= 0) m.setTab(i); },
-          desc: 'Setas para os lados, LB e RB ou 1 a 4 trocam a aba.',
+          desc: 'Setas para os lados, LB e RB ou 1 a 5 trocam a aba.',
         }].concat(tabs[this.tab](), [{ label: 'Voltar', action: () => HUD.closeMenu() }]);
       },
       back: () => HUD.closeMenu(),

@@ -198,6 +198,27 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   check('pausa online não congela o jogo', pz[0] === 'pause' && pz[1] - tA0 > 0.9, JSON.stringify(pz));
   await evA(() => { window.__deriva.HUD.clearMenus(); window.__deriva.Game.mode = 'play'; });
 
+  // 12. amigo entra numa masmorra (cena só dele): some do mar do anfitrião com aviso, não cai da sala e volta
+  const mzIn = await evB(() => {
+    const D = window.__deriva, G = D.Game;
+    for (let r = 1; r < 7; r++) for (let j = -r; j <= r; j++) for (let i = -r; i <= r; i++) {
+      const isl = islandAt(i, j); if (!isl || !isl.dungeon) continue;
+      const st = D.World.island(isl); if (!st || !st.door) continue;
+      G.player.aboard = false; D.Masmorra.enter(isl, st); return isl.id;
+    }
+    return null;
+  });
+  await both(60);
+  const awayIn = await evA(() => { const pl = [...window.__deriva.Net.players.values()][0]; return pl ? [pl.away, NET_AWAY_TXT[pl.away]] : null; });
+  const sceneB = await evB(() => window.__deriva.Game.scene);
+  await both(240);
+  const still = await evA(() => window.__deriva.Net.players.size);
+  await evB(() => window.__deriva.Masmorra.exit());
+  await both(60);
+  const awayOut = await evA(() => { const pl = [...window.__deriva.Net.players.values()][0]; return pl ? pl.away : null; });
+  check('amigo na masmorra some do mar do anfitrião com aviso, segue na sala e volta', !!mzIn && sceneB === 'masmorra' && awayIn && awayIn[0] === 1 && awayIn[1] === 'NA MASMORRA' && still === 1 && awayOut === 0, JSON.stringify({ mzIn, sceneB, awayIn, still, awayOut }));
+  await evA(() => { window.__deriva.HUD.clearMenus(); window.__deriva.Game.mode = 'play'; });
+
   // 12. amigo sai: some do anfitrião
   await evB(() => window.__deriva.Game.toTitle());
   await both(30);

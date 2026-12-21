@@ -29,7 +29,7 @@ const Save = {
   snapshot(G) {
     const p = G.player, b = G.boat, W = G.weather;
     const pick = (o, keys) => { const r = {}; for (const k of keys) if (o[k] !== undefined && typeof o[k] !== 'object') r[k] = o[k]; return r; };
-    return {
+    const d = {
       v: SAVE_VERSION, at: Date.now(), build: DERIVA_VERSION,
       seed: WORLD_SEED,
       style: Object.assign({}, Character.style),
@@ -42,9 +42,15 @@ const Save = {
       },
       player: pick(p, ['x', 'y', 'aboard', 'hp', 'maxHp', 'food', 'foodT', 'starveT', 'lantern', 'wet', 'wetLow',
         'dirt', 'dirtType', 'shield', 'shieldT', 'livesLeft', 'burnT', 'oct', 'aim', 'moveAng']),
-      boat: pick(b, ['x', 'y', 'ang', 'v', 'sail', 'hull', 'furl', 'boom', 'sailDir']),
+      boat: pick(b, ['x', 'y', 'ang', 'v', 'sail', 'hull', 'hullMax', 'water', 'fire', 'furl', 'boom', 'sailDir']),
       collected: [...World.collected], visited: [...World.visited],
+      // etapas novas: porão, melhorias, coleção da expedição, carta, contratos, masmorras e chefes
+      ext: { inv: Inv.snapshot(), mar: Mar.snapshot(), porto: Porto.snapshot(), m2: Mundo2.snapshot() },
     };
+    // dentro de masmorra, mergulho ou porto: volta para o lugar de onde entrou
+    const spot = Mundo2.saveSpot(G);
+    if (spot) Object.assign(d.player, spot);
+    return d;
   },
 
   // por que: 'sair' (Pausa > Salvar e sair), 'auto' ou 'ilha'; true se guardou
