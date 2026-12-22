@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>DERIVA</title>
+<meta name="description" content="Sobrevivência no mar, sozinho ou com até 4 amigos.">
+<meta name="theme-color" content="#0a0c0f">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' shape-rendering='crispEdges'%3E%3Crect width='16' height='16' fill='%230c1014'/%3E%3Cpath d='M7 2h1v8H7zM8 3h2v1h1v1h1v2h1v1H8zM3 11h10v1h-1v1H4v-1H3z' fill='%23eae1cc'/%3E%3C/svg%3E">
+<link rel="preload" href="recursos/fontes/redaction35n.woff2" as="font" type="font/woff2" crossorigin>
+<style>
+@font-face{font-family:Titulo;src:url(recursos/fontes/redaction35n.woff2) format('woff2');font-weight:700;font-display:block}
+@font-face{font-family:Titulo;src:url(recursos/fontes/redaction35.woff2) format('woff2');font-weight:400;font-display:block}
+html,body{margin:0;height:100%;background:#0a0c0f;overflow:hidden}
+#jogo{position:fixed;inset:0;width:100%;height:100%;display:block;image-rendering:pixelated;outline:none}
+#carga{position:fixed;inset:0;background:#0a0c0f;color:#eae1cc;font:400 2.2vmin/1.35 Titulo,Georgia,serif;transition:opacity .6s;z-index:9}
+#carga[hidden]{display:none}#carga.some{opacity:0;pointer-events:none}
+#carga h1{position:absolute;left:13vmin;top:15vmin;margin:0;font:700 17.6vmin/.82 Titulo,Georgia,serif;letter-spacing:-.01em}
+#carga div.b{position:absolute;left:13vmin;bottom:14vmin;width:min(60vmin,74vw)}
+#barra{height:.6vmin;margin-top:1.4vmin;background:#eae1cc2b}#barra::after{content:'';display:block;height:100%;width:calc(var(--v,0)*100%);background:#e6a650;transition:width .3s}
+#mais{color:#aaa290;margin:1.2vmin 0 0}#carga.erro #barra{display:none}
+#de{font:inherit;color:#0c1014;background:#e6a650;border:0;padding:.9vmin 1.6vmin;margin-top:2vmin;cursor:pointer}
+</style>
+</head>
+<body>
+<canvas id="jogo" tabindex="-1"></canvas>
+<div id="carga" role="status"><h1>DERIVA</h1><div class="b"><div id="diz">Abrindo</div><div id="barra"></div><p id="mais"></p><button id="de" type="button" hidden onclick="location.reload()">Tentar de novo</button></div></div>
+<script src="deriva.js"></script>
+</body>
+</html>
