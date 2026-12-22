@@ -22,7 +22,7 @@ Abra em um computador com placa de vídeo, no Chrome ou no Edge. A primeira aber
 3. Quando todos aparecerem na sala, o dono começa a expedição.
 4. Amigo caído: chegue perto e segure F para levantar.
 
-O mundo, o clima, as coisas, os baús, as construções e os barcos são os mesmos para todos. Por enquanto, animais, monstros, piratas e chefes são de cada computador. Só quem criou a sala salva o mundo; o corpo e a mochila de cada amigo ficam guardados no computador dele.
+O mundo, o clima, as coisas, os baús, as construções, os barcos, os animais e os monstros são os mesmos para todos. Por enquanto, piratas, chefes e o que vive dentro de cavernas e ruínas são de cada computador. Só quem criou a sala salva o mundo; o corpo e a mochila de cada amigo ficam guardados no computador dele.
 
 ## Versão antiga (0.2.0)
 
