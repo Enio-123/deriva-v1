@@ -2,11 +2,11 @@
 
 Jogo de sobrevivência no mar em pixel art, direto no navegador.
 
-**Versão nova, 0.3.0 (3D):** https://enio-123.github.io/deriva-v1/novo/
+**Versão nova, 0.3.1 (3D):** https://enio-123.github.io/deriva-v1/novo/
 
 **Versão antiga, 0.2.0 (2D):** https://enio-123.github.io/deriva-v1/
 
-## Versão nova (0.3.0)
+## Versão nova (0.3.1)
 Abra em um computador com placa de vídeo, no Chrome ou no Edge. A primeira abertura baixa uns 80 MB.
 
 ### Controles
